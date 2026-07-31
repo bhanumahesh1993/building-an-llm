@@ -853,8 +853,8 @@ def build_engine(
     checkpoint: str | None = None,
     config: str | None = None,
     max_batch: int = 32,
-    max_model_len: int = 1024,
-    kv_blocks: int = 512,
+    max_model_len: int | None = 1024,
+    kv_blocks: int | None = 512,
     block_size: int = 16,
     chunked_prefill: int | None = None,
     speculative: bool = False,
@@ -870,6 +870,19 @@ def build_engine(
     be able to do in an experiment and a bad default.
     """
     model, tokenizer = load_model(checkpoint, config)
+
+    # `None` means "no explicit limit", not "zero". scripts/serve.py passes
+    # its argparse values through unconditionally, and an absent flag is
+    # None, which overrode the defaults in this signature and reached the
+    # min() below as a NoneType -- so `make serve` died with a TypeError
+    # before the socket was ever bound. Coalesce here rather than at the one
+    # call site, because this is the public entry point the book names and
+    # any caller can reach it the same way.
+    if max_model_len is None:
+        max_model_len = model.config.block_size
+    if kv_blocks is None:
+        kv_blocks = 512
+
     limit = min(max_model_len, model.config.block_size)
     engine = InferenceEngine(
         model,

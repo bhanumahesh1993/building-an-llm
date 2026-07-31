@@ -40,7 +40,8 @@ COPY pyproject.toml README.md ./
 RUN python3.11 -m pip install --upgrade pip && \
     python3.11 -m pip install \
         --index-url https://download.pytorch.org/whl/cu124 \
-        torch==2.5.1 nvidia-nccl-cu12==2.21.5
+        torch==2.5.1 && \
+    python3.11 -m pip show nvidia-nccl-cu12 | grep -i '^Version'
 
 COPY llmbook ./llmbook
 COPY scripts ./scripts

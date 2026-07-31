@@ -1,0 +1,87 @@
+# HorizontalPodAutoscaler for llmbook-serve, keyed on queue depth.
+#
+# Part III, Chapter 36 (Production LLM Serving): "GPU utilization ... is
+# close to useless here." A decode step at batch size 1 and a decode step
+# at batch size 200 both keep kernels resident continuously and both report
+# utilization in the high nineties, because the number `nvidia-smi` reports
+# is time-occupancy, not work done. It reads the same when the fleet is
+# nearly idle and when it is saturated, so it cannot drive a scaling
+# decision in either direction. This manifest does NOT use
+# `type: Resource, name: gpu` for that reason -- see the chapter's table of
+# what each signal is actually for.
+#
+# Queue depth ("requests waiting now") is the fast-shedding signal; p95
+# queue wait against a fraction of the TTFT budget is what the chapter
+# recommends as the autoscaler's actual input, because it maps to the SLO
+# directly. This manifest scales on queue depth, the simpler of the two to
+# export and reason about per replica, and is the metric named in this
+# repository's infrastructure plan; swapping the `metric.name` below for a
+# queue-wait-seconds metric once one is exported is a one-line change, not a
+# rewrite.
+#
+# REQUIRES, neither of which ships with a bare cluster:
+#   1. A custom-metrics pipeline -- the Prometheus Adapter (or KEDA's
+#      Prometheus scaler) reading `llmbook_queue_depth` off each pod's
+#      /metrics endpoint and republishing it through the
+#      custom.metrics.k8s.io API this HPA queries.
+#   2. That metric to actually exist. As of this repository's current
+#      llmbook/serve/api.py, `Metrics.render()` exports
+#      `llmbook_in_flight_requests` (requests currently generating) but
+#      nothing for requests *waiting* -- the `engine.engine.waiting` list
+#      the 503-shedding check already reads from. Exporting its length as a
+#      `llmbook_queue_depth` gauge is the one addition this manifest
+#      depends on and does not yet have.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: llmbook-serve
+  labels:
+    app: llmbook-serve
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: llmbook-serve
+  minReplicas: 2
+  maxReplicas: 16
+  metrics:
+    - type: Pods
+      pods:
+        metric:
+          name: llmbook_queue_depth
+        target:
+          type: AverageValue
+          # Requests waiting per replica. Chapter 36's queueing argument:
+          # waiting time grows without bound as arrival rate approaches
+          # service rate, so this threshold should sit well under the point
+          # where a replica is actually saturated, not at it -- the whole
+          # point of scaling on queue depth is to add capacity before the
+          # queue is the reason TTFT breaches the SLO.
+          averageValue: "5"
+  behavior:
+    # Scale up fast: a spike that waits out five stable minutes before
+    # getting capacity has usually already blown its TTFT budget. New
+    # replicas are still slow to land -- pulling the image, loading
+    # weights, warming up, capturing CUDA graphs is minutes, not seconds
+    # (Chapter 36's "lead time" problem) -- which is a reason to keep warm
+    # spare capacity via minReplicas, not a reason to react slowly here too.
+    scaleUp:
+      stabilizationWindowSeconds: 0
+      policies:
+        - type: Pods
+          value: 4
+          periodSeconds: 60
+        - type: Percent
+          value: 100
+          periodSeconds: 60
+      selectPolicy: Max
+    # Scale down slowly, with a long cooldown. The cost of a premature
+    # scale-down is a cold start during the next spike, which is far more
+    # expensive than a few extra minutes of idle GPU time.
+    scaleDown:
+      stabilizationWindowSeconds: 600
+      policies:
+        - type: Pods
+          value: 1
+          periodSeconds: 120
+      selectPolicy: Min

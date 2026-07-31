@@ -86,12 +86,10 @@ HEALTHCHECK --interval=15s --timeout=5s --start-period=180s --retries=3 \
 # --workers 4` would fork four processes that each load their own copy of
 # the model, exhausting the device or silently thrashing.
 ENTRYPOINT ["python3.11", "scripts/serve.py"]
-# --max-model-len is passed explicitly, not left to its CLI default. That
-# default is `None`, and `llmbook/serve/engine.py::build_engine` does
-# `min(max_model_len, model.config.block_size)` with no None-check, which
-# raises a TypeError before the server ever binds a socket. Verified against
-# this repo's actual `configs/model/tiny.yaml` (`block_size: 64`), the same
-# command `make serve` runs -- so this is a workaround for a real bug in
-# that path, not a hypothetical one, and it belongs on the tracker for
-# whoever owns llmbook/serve/engine.py, not silently hidden here.
-CMD ["--config", "configs/model/tiny.yaml", "--host", "0.0.0.0", "--port", "8000", "--max-model-len", "64"]
+# The engine's own defaults are correct, so only the config and bind
+# address are pinned here. An earlier revision of this file also passed
+# --max-model-len and --kv-blocks to work around a TypeError in
+# llmbook/serve/engine.py::build_engine, which took argparse's None straight
+# into min() and crashed before the socket was bound. That is fixed at the
+# cause now, and tests/test_serve.py pins it, so the workaround is gone.
+CMD ["--config", "configs/model/tiny.yaml", "--host", "0.0.0.0", "--port", "8000"]

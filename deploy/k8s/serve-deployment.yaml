@@ -1,0 +1,159 @@
+# Serving Deployment for llmbook/serve/api.py.
+#
+# Part III, Chapters 36 (Production LLM Serving) and 37 (Building an LLM
+# API). Paired with serve-service.yaml and serve-hpa.yaml in this directory.
+# `deploy/k8s/` also holds Chapter 22's training indexed Job manifest;
+# these three files are named `serve-*` so the two do not collide.
+#
+# Build the image from docker/Dockerfile.serve. It is deliberately
+# model-agnostic and small -- weights are not baked in, see the volume
+# below -- so this manifest names a `:latest`-style tag as a placeholder;
+# a real rollout pins a digest, the same argument Chapter 22 makes about
+# the training image's base layer.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: llmbook-serve
+  labels:
+    app: llmbook-serve
+    part: "3"
+spec:
+  # A floor of 2 so a single replica failure never takes capacity to zero;
+  # serve-hpa.yaml raises this under load. Chapter 36's capacity worksheet:
+  # size for headroom, then add one more for exactly this reason.
+  replicas: 2
+  selector:
+    matchLabels:
+      app: llmbook-serve
+  # Roll one replica at a time and never drop below `replicas`. A new
+  # replica has to pull a multi-gigabyte image, load weights, and warm up
+  # (Chapter 36 calls this the autoscaler's "lead time" problem, and it
+  # applies just as much to a rollout as to a scale-up), so surging capacity
+  # before removing old capacity is the only rollout strategy that does not
+  # cost availability.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        app: llmbook-serve
+      annotations:
+        # Static scrape config for clusters without a Prometheus operator;
+        # a PodMonitor/ServiceMonitor CRD is the alternative where one is
+        # installed.
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+        prometheus.io/path: "/metrics"
+    spec:
+      # Give an in-flight generation time to finish or hit the client's
+      # timeout before the pod is killed. Chapter 37's graceful-shutdown
+      # section: on SIGTERM, stop accepting new requests, flip readiness to
+      # false, let in-flight streams finish, then exit. This is that grace
+      # period at the orchestrator level; a short-generation deployment can
+      # lower it, a long-form one needs minutes, not the 30s default.
+      terminationGracePeriodSeconds: 120
+      containers:
+        - name: llmbook-serve
+          image: llmbook-serve:latest # placeholder; pin to a real digest at deploy time
+          imagePullPolicy: IfNotPresent
+          # `args` replaces the image's default CMD entirely (it does not
+          # merge with it), so every flag scripts/serve.py needs has to be
+          # named here. --max-model-len and --kv-blocks are not optional:
+          # both default to None in scripts/serve.py, and
+          # llmbook/serve/engine.py::build_engine passes that None straight
+          # into a `min()` and into the KV pool's tensor shape with no
+          # None-check, which crashes the process before it binds a socket.
+          # Size both for the real checkpoint's context window and expected
+          # concurrency; the values below are placeholders for a small model.
+          args:
+            - "--host=0.0.0.0"
+            - "--port=8000"
+            - "--checkpoint=/models/current/checkpoint.pt"
+            - "--max-model-len=4096"
+            - "--kv-blocks=2048"
+          ports:
+            - name: http
+              containerPort: 8000
+          env:
+            - name: LLMBOOK_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: llmbook-serve-secrets
+                  key: api-key
+          resources:
+            requests:
+              cpu: "4"
+              memory: 16Gi
+              nvidia.com/gpu: "1"
+            limits:
+              cpu: "8"
+              memory: 32Gi
+              nvidia.com/gpu: "1"
+          # Three probes, not one -- Chapter 37 is explicit that collapsing
+          # them produces a deployment that can never come up, or one that
+          # takes traffic before it can serve it.
+          #
+          # startupz: gates the other two while weights load, the KV pool
+          # allocates, and CUDA graphs capture. Minutes, not seconds; a
+          # generous failureThreshold here is what stops the liveness probe
+          # from restarting a process that is doing nothing wrong.
+          startupProbe:
+            httpGet:
+              path: /startupz
+              port: http
+            periodSeconds: 5
+            failureThreshold: 60 # 5 minutes before this is considered stuck
+          # healthz: liveness. Touches nothing, allocates nothing. Failing
+          # means restart, so it must not depend on the model, the queue, or
+          # anything downstream that a restart cannot fix.
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+            failureThreshold: 3
+          # readyz: runs a cached one-token decode; only this one is allowed
+          # to take the pod out of the Service's endpoints. It is
+          # deliberately not tied to queue depth -- under a fleet-wide spike
+          # every replica would fail readiness at the same moment and the
+          # service would go to zero capacity while entirely healthy.
+          # Overload is handled at the application layer (a 503 with
+          # Retry-After), not here.
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 5
+            failureThreshold: 2
+          volumeMounts:
+            # Docker defaults /dev/shm to 64Mi; PyTorch's dataloader and NCCL
+            # both use it, and the failure without this is a bus-error crash
+            # that points nowhere near the real cause (Chapter 37).
+            - name: dshm
+              mountPath: /dev/shm
+            # Weights are mounted, not baked into the image -- resolved at
+            # startup and checksummed against Chapter 36's model registry, so
+            # the image stays small and a model change is not an image
+            # rebuild. Point this at whatever this cluster's registry mounts:
+            # a PVC synced from object storage, a CSI volume, or an
+            # init-container download; the placeholder here is a PVC.
+            - name: models
+              mountPath: /models
+              readOnly: true
+      volumes:
+        - name: dshm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 2Gi
+        - name: models
+          persistentVolumeClaim:
+            claimName: llmbook-model-registry
+      # GPU nodes are usually a distinct, tainted pool so CPU-only workloads
+      # do not get scheduled onto expensive hardware by default.
+      tolerations:
+        - key: nvidia.com/gpu
+          operator: Exists
+          effect: NoSchedule

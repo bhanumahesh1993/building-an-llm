@@ -1139,3 +1139,41 @@ def test_penalty_window_bounds_what_the_penalties_see() -> None:
     assert float(wide[0, 1]) < 0.0            # token 1 is in the full history
     assert float(narrow[0, 1]) == 0.0         # but outside the window
     assert float(narrow[0, 5]) < 0.0          # the last token still counts
+
+
+# ---------------------------------------------------------------------------
+# build_engine argument handling
+# ---------------------------------------------------------------------------
+
+
+def test_build_engine_accepts_none_for_optional_limits() -> None:
+    """`make serve` with no flags must start, not TypeError.
+
+    scripts/serve.py passes its argparse values through unconditionally, so
+    an absent --max-model-len arrives as None. That reached
+    `min(max_model_len, block_size)` and raised
+
+        TypeError: '<' not supported between instances of 'int' and 'NoneType'
+
+    before the socket was bound -- meaning the one command Chapter 37 tells
+    a reader to run died on a fresh checkout. None means "no explicit
+    limit", so it now falls back to the model's own block size.
+    """
+    from llmbook.serve.engine import build_engine
+
+    engine = build_engine(
+        config="configs/model/tiny.yaml", max_model_len=None, kv_blocks=None
+    )
+    assert engine.cfg.max_model_len > 0
+    assert engine.cfg.n_blocks > 0
+
+
+def test_build_engine_still_honours_explicit_limits() -> None:
+    """The None fallback must not swallow a value the caller did set."""
+    from llmbook.serve.engine import build_engine
+
+    engine = build_engine(
+        config="configs/model/tiny.yaml", max_model_len=32, kv_blocks=16
+    )
+    assert engine.cfg.max_model_len == 32
+    assert engine.cfg.n_blocks == 16
