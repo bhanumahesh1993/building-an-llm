@@ -746,6 +746,14 @@ class Metrics:
             "llmbook_itl_seconds", "Inter-token latency", ITL_BUCKETS
         )
         self.in_flight = 0
+        # Requests admitted but not yet generating. This is a different
+        # number from in_flight, and Chapter 36's whole argument turns on the
+        # difference: in_flight is what the accelerator is working on and
+        # saturates at max_running, so it flattens exactly when you most need
+        # a signal. Queue depth keeps climbing, which is why it -- not GPU
+        # utilization and not in_flight -- is what deploy/k8s/hpa.yaml scales
+        # on.
+        self.queue_depth = 0
 
     def render(self) -> str:
         parts = [
@@ -760,6 +768,9 @@ class Metrics:
             "# HELP llmbook_in_flight_requests Requests currently generating",
             "# TYPE llmbook_in_flight_requests gauge",
             f"llmbook_in_flight_requests {self.in_flight}",
+            "# HELP llmbook_queue_depth Requests waiting for a slot",
+            "# TYPE llmbook_queue_depth gauge",
+            f"llmbook_queue_depth {self.queue_depth}",
         ]
         return "\n".join(parts) + "\n"
 
@@ -1224,6 +1235,7 @@ def create_app(
             metrics.completion_tokens.inc(done.usage.completion_tokens)
             metrics.in_flight = max(metrics.in_flight - 1, 0)
 
+        metrics.queue_depth = max(metrics.queue_depth - 1, 0)
         metrics.in_flight += 1
         if req.stream:
             metrics.requests.inc(route="chat", status="200")

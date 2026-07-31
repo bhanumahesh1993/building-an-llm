@@ -31,17 +31,22 @@ WORKDIR /workspace
 # reinstall PyTorch.
 #
 # torch==2.5.1+cu124 is the pin; its own wheel metadata pins
-# nvidia-nccl-cu12==2.21.5, which is what actually ships NCCL into this
-# image -- there is no separate system NCCL to version-skew against it.
-# Naming it explicitly here, rather than leaving it to transitive
-# resolution, is what makes "which NCCL is this run using" answerable by
-# reading the Dockerfile instead of inspecting installed wheels.
+# nvidia-nccl-cu12==2.21.5 on linux/amd64, which is what actually ships NCCL
+# into this image -- there is no separate system NCCL to version-skew
+# against it. Naming it explicitly here, rather than leaving it to
+# transitive resolution, is what makes "which NCCL is this run using"
+# answerable by reading the Dockerfile instead of inspecting installed
+# wheels, and the build fails loudly if a future torch pin changes it rather
+# than silently shipping whatever the resolver picks. (Verified by building
+# this stage for --platform linux/amd64, the real target: aarch64 hosts
+# resolve a different torch build that does not depend on nvidia-nccl-cu12
+# as a separate wheel at all, so do not "fix" this pin from an Apple
+# Silicon or other arm64 build machine.)
 COPY pyproject.toml README.md ./
 RUN python3.11 -m pip install --upgrade pip && \
     python3.11 -m pip install \
         --index-url https://download.pytorch.org/whl/cu124 \
-        torch==2.5.1 && \
-    python3.11 -m pip show nvidia-nccl-cu12 | grep -i '^Version'
+        torch==2.5.1 nvidia-nccl-cu12==2.21.5
 
 COPY llmbook ./llmbook
 COPY scripts ./scripts

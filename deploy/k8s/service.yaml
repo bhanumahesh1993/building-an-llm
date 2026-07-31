@@ -1,3 +1,15 @@
+# ClusterIP Service in front of the llmbook-serve Deployment. Part III,
+# Chapter 36.
+#
+# One port: /metrics shares the API's port (llmbook/serve/api.py registers
+# it on the same FastAPI app as /v1/chat/completions), so there is no
+# separate metrics port to route here. Put a real ingress or gateway, with
+# TLS termination and the auth boundary Chapter 37 assumes sits in front of
+# it, ahead of this; it is intentionally just cluster-internal routing plus
+# the port-forward path for local testing:
+#
+#   kubectl port-forward svc/llmbook-serve 8000:80
+#   curl localhost:8000/v1/models
 apiVersion: v1
 kind: Service
 metadata:
@@ -11,7 +23,5 @@ spec:
   ports:
     - name: http
       port: 80
-      targetPort: http
-    - name: metrics
-      port: 9090
-      targetPort: metrics
+      targetPort: http # named port from deployment.yaml, not a number, so
+      # the two manifests cannot silently drift out of sync.

@@ -1,4 +1,8 @@
-# Serving deployment. Part III, Chapter 36.
+# Serving deployment. Part III, Chapters 36 and 37.
+#
+# Build the image from docker/Dockerfile.serve. `deploy/k8s/` also holds
+# Chapter 22's training indexed Job manifest; this file, service.yaml, and
+# hpa.yaml are the serving path.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -6,65 +10,124 @@ metadata:
   labels:
     app: llmbook-serve
 spec:
+  # A floor of 2 so one replica failure never takes capacity to zero;
+  # hpa.yaml raises this under load. Chapter 36's capacity worksheet: size
+  # for headroom, then add one more for exactly this reason.
   replicas: 2
   selector:
     matchLabels:
       app: llmbook-serve
+  # Surge before removing old capacity. A new replica has to pull the
+  # image, load weights, and warm up -- Chapter 36's autoscaler "lead time"
+  # problem applies to a rollout too -- so maxUnavailable: 0 is what keeps
+  # a deploy from being a capacity dip.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
   template:
     metadata:
       labels:
         app: llmbook-serve
+      annotations:
+        # /metrics is served on the same port as the API (llmbook/serve/api.py
+        # registers it on the one FastAPI app), not a separate metrics port.
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+        prometheus.io/path: "/metrics"
     spec:
       containers:
         - name: server
           image: ghcr.io/bhanumahesh1993/llmbook-serve:latest
+          # `args` replaces the image's default CMD entirely. scripts/serve.py
+          # is the real entry point (Chapter 37: "scripts/serve.py wires it
+          # to Chapter 36's engine and a config"); point --checkpoint at
+          # whatever this cluster's model registry mounted below.
+          args:
+            - "--host=0.0.0.0"
+            - "--port=8000"
+            - "--checkpoint=/models/current/checkpoint.pt"
           ports:
             - name: http
               containerPort: 8000
-            - name: metrics
-              containerPort: 9090
-          resources:
-            limits:
-              nvidia.com/gpu: 1
           env:
-            - name: LLMBOOK_MODEL
-              value: /models/small
+            - name: LLMBOOK_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: llmbook-serve-secrets
+                  key: api-key
+          resources:
+            requests:
+              cpu: "4"
+              memory: 16Gi
+              nvidia.com/gpu: "1"
+            limits:
+              cpu: "8"
+              memory: 32Gi
+              nvidia.com/gpu: "1"
           # Liveness must NOT probe the model. A model that is slow is not a
           # model that is dead, and restarting a healthy-but-loaded replica
-          # during a traffic spike removes capacity exactly when it is needed.
+          # during a traffic spike removes capacity exactly when it is
+          # needed. /healthz touches nothing and allocates nothing.
           livenessProbe:
             httpGet:
-              path: /health
+              path: /healthz
               port: http
             initialDelaySeconds: 60
             periodSeconds: 20
             failureThreshold: 3
-          # Readiness DOES probe the model, because a replica whose
-          # accelerator context is wedged still answers TCP.
+          # Readiness DOES probe the model: /readyz runs a cached one-token
+          # decode, because a replica whose CUDA context is wedged still
+          # answers TCP and would otherwise be handed traffic it cannot
+          # serve. It is deliberately not tied to queue depth -- under a
+          # fleet-wide spike every replica would fail readiness at the same
+          # moment and the service would go to zero capacity while entirely
+          # healthy. Overload is a 503 with Retry-After at the app layer.
           readinessProbe:
             httpGet:
-              path: /ready
+              path: /readyz
               port: http
             initialDelaySeconds: 30
             periodSeconds: 10
             failureThreshold: 2
-          # Model load takes minutes on a large checkpoint. Without a startup
-          # probe the liveness probe kills the pod before it ever serves.
+          # Model load, KV-pool allocation, and CUDA graph capture take
+          # minutes on a large checkpoint. Without a startup probe with a
+          # generous threshold, the liveness probe fires during loading, the
+          # orchestrator restarts the process, and it begins loading again --
+          # an infinite loop that looks like a crash loop.
           startupProbe:
             httpGet:
-              path: /health
+              path: /startupz
               port: http
             periodSeconds: 10
-            failureThreshold: 60
+            failureThreshold: 60 # 10 minutes before this is considered stuck
           volumeMounts:
+            # Docker/OCI defaults /dev/shm to 64Mi; PyTorch's dataloader and
+            # NCCL both use it, and the failure without this raise is a bus-
+            # error crash that points nowhere near the real cause (Ch. 37).
+            - name: dshm
+              mountPath: /dev/shm
             - name: models
               mountPath: /models
               readOnly: true
       # Decode holds the KV cache for every in-flight sequence. Killing a
       # replica mid-generation drops those responses, so drain long enough
-      # for the longest reasonable completion.
+      # for the longest reasonable completion -- Chapter 37's graceful-
+      # shutdown number is max_tokens times p99 inter-token latency, plus
+      # prefill.
       terminationGracePeriodSeconds: 120
       volumes:
+        - name: dshm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 2Gi
         - name: models
           persistentVolumeClaim:
             claimName: llmbook-models
+      # GPU nodes are usually a distinct, tainted pool so CPU-only workloads
+      # are not scheduled onto expensive hardware by default.
+      tolerations:
+        - key: nvidia.com/gpu
+          operator: Exists
+          effect: NoSchedule
