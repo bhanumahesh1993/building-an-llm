@@ -1,0 +1,56 @@
+# Autoscaling on queue depth, not GPU utilization. Part III, Chapter 36.
+#
+# This is the chapter's central operational claim, and the manifest exists to
+# make it concrete. GPU utilization is a near-useless scaling signal for LLM
+# serving: a decode step reads every parameter out of HBM to produce one
+# token per sequence, so a replica can sit at 90% "utilization" while being
+# bandwidth-starved and nowhere near its throughput ceiling. Scale on it and
+# you add replicas that do not help, or fail to add them when you are
+# actually saturated.
+#
+# Queue depth measures the thing users feel: requests waiting for a slot.
+# Pair it with TTFT so a growing queue that is still meeting its latency
+# target does not trigger a scale-up nobody needed.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: llmbook-serve
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: llmbook-serve
+  minReplicas: 2
+  maxReplicas: 16
+  metrics:
+    - type: Pods
+      pods:
+        metric:
+          name: llmbook_queue_depth
+        target:
+          type: AverageValue
+          averageValue: "4"
+    - type: Pods
+      pods:
+        metric:
+          name: llmbook_ttft_p95_seconds
+        target:
+          type: AverageValue
+          averageValue: "2"
+  behavior:
+    scaleUp:
+      # Model load is minutes. Scaling up in a burst gives you a set of pods
+      # that all become ready at once, well after the spike that caused them.
+      stabilizationWindowSeconds: 60
+      policies:
+        - type: Pods
+          value: 2
+          periodSeconds: 60
+    scaleDown:
+      # Slow, because a GPU replica is expensive to re-acquire and a scale-
+      # down during a lull that ends is a cold start during the next spike.
+      stabilizationWindowSeconds: 600
+      policies:
+        - type: Pods
+          value: 1
+          periodSeconds: 300

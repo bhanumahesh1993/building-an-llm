@@ -1,0 +1,56 @@
+# The default evaluation configuration. Chapters 23-26.
+#
+#   python scripts/evaluate.py --config configs/eval/default.yaml
+#   python scripts/evaluate.py --config configs/eval/default.yaml --print-hash
+#
+# These ten fields are the frozen contract of Chapter 25. Their hash is
+# stamped into every report, and a comparison whose rows carry different
+# hashes is refused rather than rendered -- because a five-shot score and a
+# zero-shot score are different measurements wearing the same name.
+#
+# Change anything here and the hash changes, which is the point: it makes the
+# difference between two numbers visible instead of arguable.
+
+checkpoint: out/small/checkpoints/latest.pt
+
+# --- the ten hashed fields -------------------------------------------------
+n_shots: 0
+scoring_mode: log_likelihood   # log_likelihood | generative
+normalization: byte_length     # none | token_length | byte_length | unconditional
+prompt_template: minimal
+answer_extraction: strict
+max_new_tokens: 256
+temperature: 0.0               # greedy: an evaluation must be reproducible
+stop_sequences: ["\n\n"]
+seed: 1337
+batch_size: 8
+
+tasks:
+  - hellaswag
+  - arc_easy
+  - arc_challenge
+  - piqa
+  - winogrande
+  - lambada
+
+# Bootstrap resampling over items, not over runs. The interval this produces
+# is the sampling error of the item set, which is the error bar that belongs
+# next to a benchmark score and is almost never printed with one.
+bootstrap:
+  resamples: 1000
+  confidence: 0.95
+  paired: true
+
+# Every eval set is checked for n-gram overlap against the training corpus
+# before a number is published. The column goes in the report whether or not
+# it is flattering.
+contamination:
+  enabled: true
+  n: 13
+  manifest: data/shards/fineweb-edu/manifest.json
+  max_contaminated_frac: 0.02
+
+report:
+  out: artifacts/eval
+  per_item_records: true
+  refuse_claims_inside_interval: true

@@ -1,0 +1,62 @@
+# QLoRA: NF4 base, bf16 adapters. Chapter 42, reusing Chapter 38's quantizer.
+#
+#   make qlora-7b
+#
+# This is the configuration that puts a 7B fine-tune on one 24 GB consumer
+# GPU. The base is quantized to NF4 and frozen; only the adapters and the
+# quantization scales are in bf16, and gradients flow through the dequantized
+# weights without ever materializing a bf16 copy of the whole model.
+#
+# Three things make it fit, and removing any one of them breaks it:
+#   * NF4 weights: 4 bits per parameter instead of 16
+#   * double quantization: the per-group scales are themselves quantized
+#   * paged optimizer state: gradient spikes page to host memory instead of OOM
+#
+# NF4 is a CUDA kernel. There is no CPU path, and the script says so rather
+# than failing inside bitsandbytes.
+
+base: null                # point this at a 7B checkpoint
+data: data/sft/mixture.jsonl
+out: out/qlora-7b
+template: configs/chat/default.yaml
+
+qlora: true
+quant:
+  bits: 4
+  dtype: nf4
+  group_size: 64
+  double_quant: true
+  compute_dtype: bf16
+
+rank: 64                  # higher than plain LoRA: it is compensating for NF4
+alpha: 128
+dropout: 0.05
+
+target_modules:
+  - q_proj
+  - k_proj
+  - v_proj
+  - o_proj
+  - gate_proj
+  - up_proj
+  - down_proj
+
+max_steps: 2000
+batch_size: 1
+grad_accum_steps: 16
+seq_len: 2048
+lr: 1.0e-4
+weight_decay: 0.0
+warmup_steps: 50
+grad_clip: 0.3            # tighter: NF4 gradients are noisier
+precision: bf16
+seed: 1337
+
+gradient_checkpointing: true
+paged_optimizer: true
+
+record_base_fingerprint: true
+
+eval_every: 250
+ckpt_every: 500
+log_every: 10

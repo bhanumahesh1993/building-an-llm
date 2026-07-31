@@ -1,0 +1,52 @@
+# The chat template. Chapter 27 (Supervised Fine-Tuning).
+#
+#   python scripts/run_sft.py --config configs/sft/small.yaml --print-mask 0
+#
+# A chat template is a wire format, and like every wire format its value comes
+# from being identical everywhere it is used. This file is read by the SFT
+# renderer in Chapter 27, by the serving path in Chapter 37, and by the
+# evaluation harness in Chapter 24. If any of the three renders differently,
+# the model is evaluated on text it was never trained on and served text it
+# was never evaluated on, and nothing anywhere reports an error.
+#
+# The special-token IDs are reserved by the tokenizer in Chapter 7 and are not
+# negotiable after training. Adding a role later means adding a token, which
+# means an embedding row the model has never seen.
+
+name: llmbook-chat
+version: 1
+
+special_tokens:
+  bos: "<|endoftext|>"
+  eos: "<|endoftext|>"
+  im_start: "<|im_start|>"
+  im_end: "<|im_end|>"
+
+roles: [system, user, assistant, tool]
+
+# Rendered per turn. The assistant's generation prompt is the same prefix
+# without the content, which is what makes training and serving agree.
+turn_format: "{im_start}{role}\n{content}{im_end}\n"
+generation_prefix: "{im_start}assistant\n"
+
+default_system: >-
+  You are a careful assistant. Answer directly. If you do not know something,
+  say so rather than guessing.
+
+# Which tokens carry loss. This is the single highest-value setting in the
+# file: train on the user's turn as well as the assistant's and you get a
+# model that continues prompts instead of answering them, with a completely
+# normal-looking loss curve while it happens.
+loss_mask:
+  system: false
+  user: false
+  assistant: true
+  tool: false
+  # The turn-ending token is trained on. Without it the model never learns to
+  # stop, and generation runs to max_new_tokens on every request.
+  include_eos: true
+
+truncation:
+  max_length: 2048
+  side: left        # keep the most recent turns; drop the oldest
+  keep_system: true

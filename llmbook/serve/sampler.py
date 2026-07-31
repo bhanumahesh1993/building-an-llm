@@ -51,6 +51,11 @@ class SamplingParams:
         repetition_penalty: >1 discourages tokens already generated.
         presence_penalty: Flat subtraction for any token already present.
         frequency_penalty: Subtraction proportional to occurrence count.
+        penalty_window: Apply the penalties over only the last ``k`` tokens.
+            ``None`` means the whole generation, which is the default and is
+            usually wrong for long outputs: a token seen once four thousand
+            tokens ago is still being penalised, and the model starts avoiding
+            common words it has every reason to reuse.
         max_tokens: Generation budget.
         stop: Stop strings, checked by the engine after detokenization.
         stop_token_ids: Stop tokens, checked per step.
@@ -66,6 +71,7 @@ class SamplingParams:
     repetition_penalty: float = 1.0
     presence_penalty: float = 0.0
     frequency_penalty: float = 0.0
+    penalty_window: int | None = None
     max_tokens: int = 128
     stop: list[str] = field(default_factory=list)
     stop_token_ids: list[int] = field(default_factory=list)
@@ -188,6 +194,8 @@ def process_logits(
 ) -> Tensor:
     """Run the full filter chain in the documented order."""
     out = logits.float()
+    if history is not None and params.penalty_window:
+        history = history[:, -params.penalty_window :]
     if history is not None and history.numel() > 0:
         out = apply_repetition_penalty(out, history, params.repetition_penalty)
         out = apply_presence_frequency_penalty(
@@ -308,3 +316,29 @@ class RegexConstraint:
             if self.pattern.fullmatch(candidate) or self.pattern.match(candidate):
                 out.append(i)
         return out or list(range(len(self.vocab)))
+
+
+# ------------------------------------------------------- grammar constraints
+
+
+class GrammarDeadEnd(RuntimeError):
+    """No token can continue the current prefix under the grammar.
+
+    Raised rather than recovered from, because it is a compiler bug and not a
+    model failure: the parser produced a state from which its own grammar
+    admits nothing. Silently falling back to unconstrained sampling here is
+    the wrong repair, since the caller asked for output that parses and would
+    receive output that does not, with no signal that the constraint was
+    dropped.
+    """
+
+
+def masked_logits(logits: Tensor, allowed: Tensor) -> Tensor:
+    """logits: (B, V) float; allowed: (B, V) bool from the parser.
+
+    Any row with no allowed token means the grammar reached a dead
+    end, which is a compiler bug, not a model failure.
+    """
+    if not allowed.any(dim=-1).all():
+        raise GrammarDeadEnd("no legal continuation")
+    return logits.masked_fill(~allowed, float("-inf"))  # (B, V)

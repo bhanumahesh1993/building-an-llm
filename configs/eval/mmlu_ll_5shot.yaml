@@ -1,0 +1,54 @@
+# MMLU, five-shot, log-likelihood scoring. Chapter 25.
+#
+#   python scripts/evaluate.py --config configs/eval/mmlu_ll_5shot.yaml
+#
+# The filename carries the three choices that matter because the same
+# benchmark under different ones produces scores that differ by more than most
+# published model-to-model gaps: log-likelihood against generative scoring,
+# five-shot against zero-shot, and unconditional normalization against none.
+#
+# The unconditional normalization here is the one MMLU needs. Answer options
+# differ in length and in prior probability, so scoring raw log-likelihood
+# rewards the option the model would have said anyway. Dividing by the
+# log-probability of the answer with no question in front of it removes that.
+
+checkpoint: out/small/checkpoints/latest.pt
+
+n_shots: 5
+scoring_mode: log_likelihood
+normalization: unconditional
+prompt_template: mmlu_standard
+answer_extraction: strict
+max_new_tokens: 1
+temperature: 0.0
+stop_sequences: []
+seed: 1337
+batch_size: 8
+
+tasks:
+  - mmlu
+
+# Few-shot examples come from the dev split, in a fixed order seeded above.
+# Shuffling them per item is a defensible choice and a different measurement;
+# the frozen field is what makes the difference reportable.
+few_shot:
+  source: dev
+  order: fixed
+  separator: "\n\n"
+
+bootstrap:
+  resamples: 1000
+  confidence: 0.95
+  paired: true
+
+contamination:
+  enabled: true
+  n: 13
+  manifest: data/shards/fineweb-edu/manifest.json
+  max_contaminated_frac: 0.02
+
+report:
+  out: artifacts/eval/mmlu
+  per_item_records: true
+  per_subject_breakdown: true
+  refuse_claims_inside_interval: true

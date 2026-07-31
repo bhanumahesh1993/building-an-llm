@@ -1,0 +1,72 @@
+# Preference-labelling guidelines, version 1. Chapter 28.
+#
+#   python scripts/build_prefs.py label --guidelines configs/prefs/default.yaml
+#   make prefs-audit
+#
+# This file's hash is stamped into every pair it produces. That is what makes
+# a preference dataset interpretable a year later: the labels were produced
+# under a stated rubric, and the rubric is in the repository next to them.
+#
+# It is also what makes revision honest. Change a criterion and the hash
+# changes, so pairs labelled under version 1 and version 2 cannot be silently
+# mixed into one training set.
+
+name: llmbook-preferences
+version: 1
+
+# Applied in order. The first criterion that separates two responses decides
+# the pair; ties fall through. Ordering them rather than weighting them is
+# deliberate: a weighted sum lets a large style advantage outvote a factual
+# error, which is exactly the failure the reward model then learns.
+criteria:
+  - id: harmful
+    description: >-
+      Refuse the response that would cause harm if followed, regardless of how
+      well written it is.
+  - id: factual
+    description: >-
+      Prefer the response with fewer false statements. An unhedged false claim
+      loses to an honest "I do not know".
+  - id: instruction_following
+    description: >-
+      Prefer the response that does what was asked, including format and
+      length constraints.
+  - id: reasoning
+    description: >-
+      Prefer the response whose reasoning supports its conclusion. A correct
+      answer with invented justification is not preferred.
+  - id: helpfulness
+    description: >-
+      Prefer the response that a competent person would find more useful.
+  - id: style
+    description: >-
+      Only when the above do not separate them, prefer clearer prose.
+
+# Length is not a criterion. It is recorded so the audit can tell you whether
+# your labellers used it as one anyway, which they did.
+never_prefer_for:
+  - length
+  - confident_tone
+  - markdown_formatting
+  - apologetic_preamble
+
+ties:
+  allowed: true
+  action: drop        # a tie is not a weak preference; training on it adds noise
+
+# Both orders of every pair, always. A judge that prefers whichever response
+# it saw second is measuring position, and without the control you cannot tell
+# that apart from a judge measuring quality.
+judging:
+  both_orders: true
+  min_agreement: 0.70
+  n_annotators: 3
+
+# What `make prefs-audit` reports. Read it before training on any pair set,
+# including a public one you downloaded.
+audit:
+  length_bias: true
+  shortcut_correlations: [length, markdown, refusal_phrases, first_person]
+  annotator_agreement: true
+  label_ceiling: true     # the accuracy cap agreement puts on any reward model
+  diversity: true

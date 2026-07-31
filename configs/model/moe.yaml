@@ -1,0 +1,56 @@
+# moe: the sparse variant of `small`, for Chapter 44.
+#
+# Same 12x768 backbone, with the dense MLP in every layer replaced by eight
+# routed experts plus one always-on shared expert, top-2 routing. Total
+# parameters roughly quadruple; active parameters per token rise only a little,
+# because only three of the nine experts run.
+#
+# `moe_aux_free: true` selects DeepSeek-V3's bias-based balancing over an
+# auxiliary loss. The argument for it is that an auxiliary loss adds a term to
+# the objective that is not the objective, and a router balanced by a bias
+# update balances without competing with the language-modelling gradient.
+# Set it false and moe_aux_loss_coef takes over, which is what the ablation in
+# the chapter compares against.
+#
+# Run `python -m llmbook.model.moe --account configs/model/moe.yaml` before
+# allocating anything: the total and active counts have to be reported
+# separately or every capacity plan downstream is wrong.
+
+vocab_size: 32000
+block_size: 1024
+
+n_layer: 12
+n_head: 12
+n_kv_head: 4
+n_embd: 768
+
+attn_impl: gqa
+use_flash: true
+dropout: 0.0
+bias: false
+norm_eps: 1.0e-5
+
+rope_theta: 10000.0
+rope_scaling: none
+
+mlp_impl: swiglu
+mlp_ratio: 4.0
+
+moe: true
+moe_n_expert: 8
+moe_n_shared: 1
+moe_top_k: 2
+moe_aux_free: true
+moe_aux_loss_coef: 0.01
+moe_bias_update_rate: 1.0e-3
+moe_layer_freq: 1
+
+tie_embeddings: true
+init_std: 0.02
+scale_init_by_depth: true
+z_loss_coef: 1.0e-4
+
+meta:
+  track: cloud
+  purpose: Chapter 44's sparse run and the expert-collapse experiment
+  params_approx: 553M total, 213M active

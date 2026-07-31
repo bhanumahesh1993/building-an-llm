@@ -1,0 +1,54 @@
+# Supervised fine-tuning of the `small` checkpoint. Chapter 27.
+#
+#   make sft-small
+#   python scripts/run_sft.py --config configs/sft/small.yaml --print-mask 0
+#
+# SFT is short. A few thousand steps at a tenth of the pretraining learning
+# rate is the whole recipe; the model is not learning language here, it is
+# learning a format and a disposition. Running it longer is how the forgetting
+# suite below starts failing.
+
+base: out/small/checkpoints/latest.pt
+template: configs/chat/default.yaml
+out: out/sft-small
+
+data: data/sft/mixture.jsonl
+
+# Sampling weights over the mixture, not source sizes. A small
+# high-quality source is worth upweighting until it starts repeating.
+mixture:
+  general_instructions: 0.45
+  reasoning: 0.20
+  code: 0.15
+  multi_turn: 0.12
+  refusals: 0.08
+
+max_steps: 2000
+batch_size: 4
+grad_accum_steps: 8
+seq_len: 2048
+lr: 2.0e-5              # ~1/15 of pretraining; higher visibly damages the base
+weight_decay: 0.0       # decay over 2000 steps is noise, not regularization
+warmup_steps: 50
+grad_clip: 1.0
+precision: bf16
+seed: 1337
+
+# Packing several conversations into one sequence keeps the GPUs fed, and the
+# document boundary mask is what stops attention crossing between them. Turn
+# the mask off and the model learns that one conversation predicts the next.
+packing:
+  enabled: true
+  boundary_mask: true
+
+# The permanent gate every later post-training stage must also pass. A
+# fine-tune that improves instruction following and loses arithmetic has not
+# improved the model, and the loss curve cannot tell you which happened.
+forgetting_suite:
+  enabled: true
+  tasks: [hellaswag, arc_easy, lambada]
+  max_regression: 0.02
+
+eval_every: 250
+ckpt_every: 500
+log_every: 10

@@ -226,6 +226,10 @@ class PagedKVCache:
         self.allocator = BlockAllocator(n_blocks)
         self.block_tables: dict[int, list[int]] = {}
         self.lengths: dict[int, int] = {}
+        # Prefix cache: chained block hash -> physical block, plus the tokens
+        # that block actually holds so a hit can be verified before it is used.
+        self.prefix_index: dict[int, int] = {}
+        self.block_tokens: dict[int, tuple[int, ...]] = {}
 
     # ------------------------------------------------------ sequence control
 
@@ -241,6 +245,15 @@ class PagedKVCache:
         blocks = self.block_tables.pop(seq_id, [])
         self.lengths.pop(seq_id, None)
         self.allocator.free(blocks)
+        # A block that went back to the free list must leave the prefix index
+        # with it, or the next prompt that hashes to it adopts a page the
+        # allocator has already handed to somebody else.
+        for block in blocks:
+            if block in self.allocator._free:
+                self.block_tokens.pop(block, None)
+        stale = [k for k, v in self.prefix_index.items() if v not in self.block_tokens]
+        for key in stale:
+            del self.prefix_index[key]
 
     def fork_sequence(self, src_id: int, dst_id: int) -> None:
         """Share ``src``'s blocks with a new sequence (prefix caching).
@@ -252,6 +265,51 @@ class PagedKVCache:
         src_blocks = self.block_tables[src_id]
         self.block_tables[dst_id] = [self.allocator.share(b) for b in src_blocks]
         self.lengths[dst_id] = self.lengths[src_id]
+
+    def match_prefix(self, ids: list[int]) -> tuple[list[int], int]:
+        """Return shared physical blocks and the token count they cover.
+
+        Prefix caching, the mechanism behind multi-turn TTFT (SGLang,
+        arXiv:2312.07104). A conversation's second turn re-sends the whole
+        first turn, so hashing each full block of the prompt against blocks
+        already in the pool lets the shared prefix be adopted by reference
+        instead of prefilled again. Without it, prefill cost grows
+        quadratically in the number of turns.
+
+        Two details are load-bearing. The hash chains the previous block's
+        key, so two prompts that share a block in the middle but not the
+        beginning do not match. And the stored token ids are *verified*
+        against the chunk rather than trusted: a hash collision here does not
+        produce a slow path, it produces another conversation's text in this
+        user's answer, which is a data leak rather than a cache miss.
+
+        Returns:
+            ``(blocks, n_tokens)`` where ``blocks`` are already reference-
+            counted for the caller and ``n_tokens`` is what they cover.
+        """
+        blocks, prev, n = [], 0, 0
+        for start in range(0, len(ids) - self.block_size + 1, self.block_size):
+            chunk = tuple(ids[start : start + self.block_size])
+            key = hash((prev, chunk))
+            hit = self.prefix_index.get(key)
+            if hit is None or self.block_tokens.get(hit) != chunk:
+                break                                 # verify, not trust
+            blocks.append(self.allocator.share(hit))
+            prev, n = key, n + self.block_size
+        return blocks, n
+
+    def register_prefix(self, seq_id: int, ids: list[int]) -> None:
+        """Index a sequence's full blocks so later prompts can share them."""
+        table = self.block_tables[seq_id]
+        prev = 0
+        for i in range(len(ids) // self.block_size):
+            if i >= len(table):
+                break
+            chunk = tuple(ids[i * self.block_size : (i + 1) * self.block_size])
+            key = hash((prev, chunk))
+            self.prefix_index[key] = table[i]
+            self.block_tokens[table[i]] = chunk
+            prev = key
 
     def _reserve(self, seq_id: int, n_tokens: int) -> None:
         table = self.block_tables[seq_id]

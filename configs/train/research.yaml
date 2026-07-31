@@ -1,0 +1,74 @@
+# Research track: multiple nodes with a real interconnect.
+# Chapters 19-20 for the mesh, 22 for the failure handling.
+#
+#   sbatch scripts/slurm/train_multinode.sbatch configs/train/research.yaml
+#
+# The mesh below is 4 nodes x 8 GPUs = 32 ranks, arranged as 16-way data
+# parallel over 2-way tensor parallel. Tensor parallelism is kept inside a
+# node because it exchanges activations twice per layer; crossing the node
+# boundary with it turns a fast fabric into the bottleneck and is the single
+# most common mesh mistake.
+#
+# ZeRO stage 3 shards parameters as well as optimizer state and gradients,
+# which is what makes a model larger than one device's memory trainable at
+# all. It costs an all-gather per layer per forward and per backward, so it is
+# the last thing to turn on, not the first.
+
+model:
+  preset: medium
+
+train:
+  out_dir: out/research
+  max_steps: 200000
+  batch_size: 8
+  grad_accum_steps: 8      # 16 dp x 8 x 8 x 2048 = 2M tokens per step
+  seq_len: 2048
+  grad_clip: 1.0
+  precision: bf16
+  log_every: 50
+  eval_every: 2000
+  ckpt_every: 500          # every ~30 minutes; see the Chapter 22 budget
+  keep_last: 5
+  seed: 1337
+  deterministic: false
+  compile: true
+  eval_batches: 100
+  monitor_every: 500
+  divergence_factor: 4.0
+  max_rollbacks: 3
+  run_name: medium-research
+  backends: [jsonl]
+  peak_flops: 989.0e12
+
+  optimizer:
+    kind: adamw
+    lr: 2.0e-4             # lower than the cloud track: the batch is 2x larger
+    betas: [0.9, 0.95]
+    eps: 1.0e-8
+    weight_decay: 0.1
+
+  schedule:
+    kind: wsd              # warmup-stable-decay: the branch point stays useful
+    lr: 2.0e-4
+    min_lr_ratio: 0.0
+    warmup_steps: 4000
+    total_steps: 200000
+    decay_steps: 20000     # the last 10%, as in the MiniCPM recipe
+
+distributed:
+  dp: 16
+  tp: 2
+  pp: 1
+  zero: 3
+  checkpoint: full
+
+data:
+  shards: data/shards/fineweb-edu
+  val_shards: data/shards/fineweb-edu-val
+  loader:
+    batch_size: 8
+    seq_len: 2048
+    shuffle: true
+    seed: 1337
+    drop_last: true
+    infinite: true

@@ -58,6 +58,14 @@ from llmbook.data.loader import (
     collate_packed,
     document_boundary_mask,
 )
+from llmbook.data.manifest import (
+    ALLOWED,
+    ManifestError,
+    SourceRecord,
+    check_corpus,
+    dump_manifest,
+    load_manifest,
+)
 from llmbook.data.shard import (
     DEFAULT_SHARD_SIZE,
     SHARD_MAGIC,
@@ -70,6 +78,7 @@ from llmbook.data.shard import (
 )
 
 __all__ = [
+    "ALLOWED",
     "BLOCK_TAGS",
     "BOILERPLATE_MARKERS",
     "DEFAULT_SHARD_SIZE",
@@ -91,6 +100,7 @@ __all__ = [
     "FilterResult",
     "LanguageFilter",
     "LengthFilter",
+    "ManifestError",
     "MeanWordLengthFilter",
     "MinHash",
     "MinHashLSH",
@@ -103,12 +113,14 @@ __all__ = [
     "ShardHeader",
     "ShardReader",
     "ShardWriter",
+    "SourceRecord",
     "StopwordFilter",
     "StreamingShardLoader",
     "SymbolRatioFilter",
     "TokenBufferLoader",
     "boilerplate_ratio",
     "build_loader",
+    "check_corpus",
     "collate_packed",
     "contamination_scan",
     "dedup_report",
@@ -116,10 +128,12 @@ __all__ = [
     "default_pipeline",
     "detect_language",
     "document_boundary_mask",
+    "dump_manifest",
     "extract_text",
     "iter_jsonl",
     "jaccard",
     "list_shards",
+    "load_manifest",
     "n_gram_overlap",
     "normalize_unicode",
     "read_manifest",

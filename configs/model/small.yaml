@@ -1,0 +1,44 @@
+# small: the running model of the book. 100M parameters, GPT-2 shaped.
+# Chapter 12 (Building a GPT-Style Model), trained in Chapter 14.
+#
+# The shape is deliberately the one everyone recognizes -- 12 layers, 12 heads,
+# 768 wide -- so that a reader can compare throughput and loss against a decade
+# of published numbers. What is not GPT-2: RoPE instead of learned positions,
+# RMSNorm instead of LayerNorm, SwiGLU instead of GELU, no biases, and
+# grouped-query attention with four KV heads.
+#
+# GQA is the one choice made for Part III rather than Part I. At n_kv_head 4
+# the KV cache is a third the size of the MHA version, which is what decides
+# how many concurrent sequences fit in Chapter 36's paged allocator. It costs
+# a small amount of quality and is the standard trade in every served model.
+
+vocab_size: 32000
+block_size: 1024
+
+n_layer: 12
+n_head: 12
+n_kv_head: 4
+n_embd: 768
+
+attn_impl: gqa
+use_flash: true
+dropout: 0.0
+bias: false
+norm_eps: 1.0e-5
+
+rope_theta: 10000.0
+rope_scaling: none
+
+mlp_impl: swiglu
+mlp_ratio: 4.0
+
+tie_embeddings: true
+init_std: 0.02
+scale_init_by_depth: true
+z_loss_coef: 0.0
+
+meta:
+  track: local
+  purpose: the book's reference pretraining run
+  params_approx: 100M   # 124M untied; the tied head saves 24M
+  chinchilla_tokens: 2.5e9

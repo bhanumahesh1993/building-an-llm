@@ -111,7 +111,15 @@ def set_rng_state(state: dict[str, Any]) -> None:
     if "numpy" in state:
         np.random.set_state(_as_tuple(state["numpy"]))
     if "torch" in state:
-        torch.set_rng_state(torch.as_tensor(state["torch"], dtype=torch.uint8))
+        # .cpu() is load-bearing, not defensive. The trainer restores with
+        # torch.load(map_location=self.device), so on MPS or CUDA the RNG
+        # payload arrives as a device tensor and torch.set_rng_state rejects it
+        # with "RNG state must be a torch.ByteTensor" -- which surfaces as a
+        # crash at the top of a resumed run, after the checkpoint has already
+        # been written and the original process is gone.
+        torch.set_rng_state(
+            torch.as_tensor(state["torch"], dtype=torch.uint8).cpu()
+        )
     if "cuda" in state and torch.cuda.is_available():
         # Device count can differ between the saving and loading host, which
         # is a legitimate resume scenario, not an error.

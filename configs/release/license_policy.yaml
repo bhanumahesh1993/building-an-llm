@@ -1,0 +1,64 @@
+# The licence gate. Chapter 50.
+#
+#   make license-check
+#
+# This runs as a gate, not a report: it exits non-zero on any finding. The
+# first run on a real project almost always finds a source with no recorded
+# licence text, and finding it now is cheaper than finding it at release.
+#
+# The policy is stated as three lists because "is this licence OK" is not a
+# property of the licence alone -- it depends on whether the input is training
+# data, a teacher model, or a linked package, and on whether the output is
+# published.
+
+name: llmbook-release-policy
+version: 1
+release_license: MIT       # must match the LICENSE file in the release directory
+
+# Inputs whose licence permits everything this release does.
+allow:
+  - MIT
+  - Apache-2.0
+  - BSD-2-Clause
+  - BSD-3-Clause
+  - CC0-1.0
+  - CC-BY-4.0
+  - ODC-By-1.0
+  - Unlicense
+
+# Permitted, but they attach an obligation that has to be carried forward into
+# the released artifact. The gate requires the obligation to be recorded, not
+# merely the licence.
+allow_with_obligation:
+  CC-BY-SA-4.0: share-alike on derived text; state it on the model card
+  GPL-3.0: viral for linked code; keep it out of the packaged runtime
+  LGPL-3.0: dynamic linking only; record the version used
+  OpenRAIL-M: use restrictions propagate to downstream users
+
+# Refused outright. Each entry is a real category that has blocked a real
+# release, not a hypothetical.
+deny:
+  - CC-BY-NC-4.0            # non-commercial: the release cannot promise it
+  - CC-BY-ND-4.0            # no-derivatives: a trained model is a derivative
+  - proprietary
+  - unknown                 # the common case, and the one that matters most
+  - null
+
+# Which inputs are resolved. A model card that documents the corpus and omits
+# the teacher model is documenting the easy half.
+collect:
+  training_corpora: true
+  synthetic_data_teachers: true
+  base_model: true
+  tokenizer: true
+  evaluation_datasets: true
+  python_packages: true
+
+# The gate's own behaviour.
+gate:
+  fail_on_unknown: true
+  fail_on_deny: true
+  require_obligation_recorded: true
+  require_license_file: true
+  require_card_matches_file: true
+  decision_memo: docs/release-decision-memo.md

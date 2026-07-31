@@ -1,0 +1,57 @@
+# LoRA fine-tuning. Chapter 42.
+#
+#   make lora-small
+#   python scripts/run_lora_sft.py --config configs/peft/lora.yaml --report <adapter>
+#
+# Rank 16 on the attention projections and the MLP is the configuration that
+# most often matches full fine-tuning at this scale. Rank 8 is cheaper and
+# usually slightly worse; rank 64 is rarely better and is where people go when
+# the real problem is the data.
+#
+# alpha/rank is the scaling applied to the adapter output. Keeping alpha at
+# 2x rank means changing rank does not silently change the effective learning
+# rate, which is the trap in every LoRA sweep that reports rank as the
+# variable.
+
+base: out/small/checkpoints/latest.pt
+data: data/sft/mixture.jsonl
+out: out/lora-small
+template: configs/chat/default.yaml
+
+qlora: false
+rank: 16
+alpha: 32
+dropout: 0.05
+
+# Adapting the MLP as well as attention costs more parameters and is what
+# closes most of the remaining gap to full fine-tuning. Attention-only is the
+# cheaper default in a lot of tooling and is measurably worse on instruction
+# following.
+target_modules:
+  - q_proj
+  - k_proj
+  - v_proj
+  - o_proj
+  - gate_proj
+  - up_proj
+  - down_proj
+
+max_steps: 1000
+batch_size: 4
+grad_accum_steps: 4
+seq_len: 2048
+lr: 1.0e-4              # ~5x the full fine-tune LR: only the adapters move
+weight_decay: 0.0
+warmup_steps: 20
+grad_clip: 1.0
+precision: bf16
+seed: 1337
+
+# Stamped into the adapter file. An adapter loaded onto a base whose
+# fingerprint does not match produces fluent nonsense, and nothing in the
+# loading path notices.
+record_base_fingerprint: true
+
+eval_every: 200
+ckpt_every: 500
+log_every: 10

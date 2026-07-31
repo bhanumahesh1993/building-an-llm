@@ -1,0 +1,97 @@
+# Serving image: two stages, a CUDA runtime base, non-root, and a
+# healthcheck that calls into the model rather than the socket.
+#
+# Part III, Chapter 37 ("Building an LLM API"): "docker/Dockerfile.serve is
+# the two-stage image with the builder stage this chapter's listing omits."
+# The runtime stage below follows the chapter's own printed listing closely;
+# stage one is that omitted builder.
+
+# ------------------------------------------------------------------- build
+FROM python:3.11-slim AS build
+
+ENV PIP_NO_CACHE_DIR=1
+WORKDIR /build
+
+COPY pyproject.toml README.md ./
+COPY llmbook ./llmbook
+COPY scripts ./scripts
+COPY configs ./configs
+
+# The CUDA-enabled torch wheel, not the CPU-only one pip would otherwise
+# resolve. The extra index has to be named in this stage too -- if only the
+# runtime stage named it, the wheelhouse below would already contain a
+# CPU-only torch, and every request in the running container would fall back
+# to the CPU path silently, which is a much harder bug to notice than a
+# failed build.
+RUN pip wheel --no-cache-dir --wheel-dir /wheels \
+      --extra-index-url https://download.pytorch.org/whl/cu124 \
+      ".[serve]"
+
+# ----------------------------------------------------------------- runtime
+FROM nvidia/cuda:12.4.1-runtime-ubuntu22.04 AS runtime
+
+# The CUDA *runtime* image, not -devel. The driver lives on the host and
+# only has to be new enough for this runtime's version; a -devel base drags
+# in compilers and headers this stage never uses, roughly doubling the image
+# for nothing this stage does. (The build stage above, which compiles
+# nothing GPU-specific itself -- it only resolves and downloads wheels -- is
+# deliberately plain `python:3.11-slim` rather than a second CUDA image.)
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        python3.11 python3-pip curl \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN useradd --create-home --uid 10001 llmbook
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    HF_HUB_DISABLE_TELEMETRY=1
+WORKDIR /app
+
+COPY --from=build /wheels /wheels
+COPY --from=build /build/scripts ./scripts
+COPY --from=build /build/configs ./configs
+RUN python3.11 -m pip install --no-cache-dir --no-index --find-links=/wheels \
+      "llmbook[serve]" && rm -rf /wheels
+
+USER llmbook
+
+# Weights are deliberately NOT in the image: they are mounted here or pulled
+# from the model registry at startup and checksummed (Chapter 36's
+# registry-driven deployment). Baking a multi-gigabyte checkpoint into a
+# layer makes every deploy pull it, makes the registry expensive, and
+# rebuilds the image every time the model changes for no code reason. The
+# image is model-agnostic and small; the registry decides what it serves.
+VOLUME ["/models"]
+EXPOSE 8000
+
+# /healthz answers as soon as the process is up and proves nothing about the
+# model -- it is a liveness probe. /readyz is the one Chapter 37 calls the
+# difference between a real check and a theatrical one: it runs a cached
+# one-token decode and fails if the weights never loaded, the tokenizer is
+# missing, or the CUDA context is wedged. A HEALTHCHECK that only reaches
+# the port -- `curl localhost:8000` on a process that has bound the socket
+# but not yet loaded a model -- reports the container healthy while every
+# request it accepts fails, which is exactly the anti-pattern the chapter
+# names.
+HEALTHCHECK --interval=15s --timeout=5s --start-period=180s --retries=3 \
+    CMD curl -fsS http://localhost:8000/readyz || exit 1
+
+# scripts/serve.py is the real entry point: it wires this module to Chapter
+# 36's engine and a checkpoint or config, then calls uvicorn itself. (The
+# chapter's own Dockerfile listing shows `python -m llmbook.serve.api`
+# directly; that module exposes routes through `create_app`/`build_app`
+# factories that need a live engine, not a bare importable ASGI `app`
+# object, so this image runs the script that actually builds one --
+# `make serve` runs the identical command on CPU against `configs/model/tiny.yaml`.)
+# `serve_forever` in llmbook/serve/api.py hardcodes one worker: `uvicorn
+# --workers 4` would fork four processes that each load their own copy of
+# the model, exhausting the device or silently thrashing.
+ENTRYPOINT ["python3.11", "scripts/serve.py"]
+# --max-model-len is passed explicitly, not left to its CLI default. That
+# default is `None`, and `llmbook/serve/engine.py::build_engine` does
+# `min(max_model_len, model.config.block_size)` with no None-check, which
+# raises a TypeError before the server ever binds a socket. Verified against
+# this repo's actual `configs/model/tiny.yaml` (`block_size: 64`), the same
+# command `make serve` runs -- so this is a workaround for a real bug in
+# that path, not a hypothetical one, and it belongs on the tracker for
+# whoever owns llmbook/serve/engine.py, not silently hidden here.
+CMD ["--config", "configs/model/tiny.yaml", "--host", "0.0.0.0", "--port", "8000", "--max-model-len", "64"]

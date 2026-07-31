@@ -1,0 +1,10 @@
+{"id": "num-001", "text": "we have 3 apples and 4 oranges, so 7", "expect": "7", "note": "three numbers; the LAST is the conclusion"}
+{"id": "num-002", "text": "The total is $1,000.", "expect": "1000", "note": "currency symbol and thousands separator"}
+{"id": "num-003", "text": "It comes to 1000.0 exactly", "expect": "1000", "note": "trailing zero: 1000.0 and 1000 are the same answer"}
+{"id": "num-004", "text": "so \\boxed{42}", "expect": "42", "note": "a boxed answer must be unwrapped or every correct item scores zero"}
+{"id": "num-005", "text": "therefore \\boxed{\\frac{1}{2}}", "expect": "2", "note": "brace-matched unwrap yields \\frac{1}{2}; the last number in it is 2. A benchmark with fractional answers needs a fraction-aware rule, and this fixture records that the default one does not have it."}
+{"id": "num-006", "text": "48 + 12 = 60\n#### 60", "expect": "60", "note": "GSM8K's own marker wins over positional heuristics"}
+{"id": "num-007", "text": "The answer is negative: -15", "expect": "-15", "note": "signs survive"}
+{"id": "num-008", "text": "I am not sure how to solve this.", "expect": null, "note": "no number at all: unparseable"}
+{"id": "num-009", "text": "Roughly 2.5 million, call it 2500000", "expect": "2500000", "note": "last number wins over the prose estimate"}
+{"id": "num-010", "text": "the value is 6.02e23", "expect": "6.02e+23", "note": "scientific notation round-trips through float"}

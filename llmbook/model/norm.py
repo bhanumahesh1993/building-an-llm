@@ -33,7 +33,14 @@ class RMSNorm(nn.Module):
         return x * torch.rsqrt(x.pow(2).mean(-1, keepdim=True) + self.eps)
 
     def forward(self, x: Tensor) -> Tensor:
-        out = self._norm(x.float()).type_as(x) * self.weight
+        # `.float()` would unconditionally *downcast* a float64 input to
+        # float32, which is invisible in ordinary training (nothing runs
+        # in float64) but silently breaks `torch.autograd.gradcheck`,
+        # which needs the forward pass to actually run at the precision
+        # its inputs are in. Only lift dtypes that are *below* float32;
+        # leave float32 and float64 alone.
+        compute_dtype = x.dtype if x.dtype in (torch.float32, torch.float64) else torch.float32
+        out = self._norm(x.to(compute_dtype)).type_as(x) * self.weight
         if self.bias is not None:
             out = out + self.bias
         return out

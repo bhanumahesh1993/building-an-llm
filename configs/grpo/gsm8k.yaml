@@ -1,0 +1,55 @@
+# GRPO on GSM8K. Chapter 31. The real one.
+#
+#   make grpo-gsm8k
+#
+# Assumes a small instruct checkpoint that already solves some fraction of
+# GSM8K. Starting from a base model with pass@8 near zero produces a run that
+# cannot learn, and the failure is silent -- see the dead-group note in
+# arith.yaml, which is the same warning with more compute attached.
+#
+# The reward is a verifier, not a model: it extracts the final number and
+# compares it. That is the whole argument for verifiable rewards -- there is no
+# proxy to hack, only the answer.
+
+policy: out/sft-small/checkpoints/latest.pt
+out: out/grpo-gsm8k
+reward: gsm8k               # llmbook.posttrain.rewards.gsm8k
+
+dataset:
+  kind: gsm8k
+  split: train
+  n_holdout: 500
+  seed: 1337
+
+group_size: 16
+prompts_per_step: 32
+max_new_tokens: 512         # chains of thought are long; truncation reads as failure
+temperature: 1.0
+
+max_steps: 2000
+lr: 1.0e-6
+kl_coef: 0.01
+clip_range: 0.2
+length_normalize: true      # long correct answers should not be penalized here
+grad_clip: 1.0
+precision: bf16
+seed: 1337
+
+dead_group_mask: true
+
+# Rollout dominates the step time by roughly an order of magnitude at this
+# size. Chapter 32 is what to read when this becomes the problem.
+rollout:
+  engine: native            # native | vllm | sglang
+  max_batch: 128
+
+report:
+  reward_curve: true
+  holdout_accuracy: true
+  dead_group_fraction: true
+  entropy: true
+  response_length: true
+
+eval_every: 100
+ckpt_every: 200
+log_every: 10

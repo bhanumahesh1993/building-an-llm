@@ -39,3 +39,10 @@ tokenizer.json
 .idea/
 .vscode/
 *.swp
+
+# Generated artifacts and reports. The two README.md files stay tracked so
+# the paths the book prints resolve to an explanation.
+artifacts/*
+!artifacts/README.md
+reports/*
+!reports/README.md

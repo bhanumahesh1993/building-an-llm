@@ -1,0 +1,57 @@
+# Pruning and recovery. Chapter 40.
+#
+#   make prune-small
+#   python scripts/prune.py --checkpoint <ckpt> --structure depth --recover
+#
+# Wanda scoring: importance is |weight| times the norm of the corresponding
+# input activation. It costs one calibration forward pass and beats pure
+# magnitude by enough to be worth it, because a small weight on a large
+# activation matters more than a large weight on a dead one.
+#
+# The structure choice is the whole decision. Unstructured sparsity gives the
+# best quality per parameter removed and no speedup on any hardware that
+# cannot skip zeros. Channel, head, and depth pruning actually shrink the
+# tensors and therefore actually run faster.
+
+checkpoint: out/small/checkpoints/latest.pt
+out: artifacts/prune/small
+
+score: wanda              # magnitude | wanda | sparsegpt
+structure: unstructured   # unstructured | semi | channel | head | depth
+pattern: "2:4"            # only read when structure is `semi`
+sparsity: 0.5
+
+calibration:
+  data: data/shards/fineweb-edu
+  n_samples: 128
+  seq_len: 2048
+  seed: 1337
+
+# Layers left alone. The embedding and the head are a large fraction of a
+# small model's parameters and are the two places pruning hurts most per
+# parameter removed; the first and last blocks are disproportionately load
+# bearing for the same reason.
+skip_modules:
+  - lm_head
+  - wte
+skip_first_layers: 1
+skip_last_layers: 1
+
+recover:
+  enabled: true
+  steps: 500
+  lr: 1.0e-5
+  # Recovery is distillation from the unpruned model, not fresh pretraining.
+  # The dense original is the best available teacher and it is already on disk.
+  teacher: self_before_prune
+  kd_weight: 1.0
+
+# The three-number reporting standard: quality before, immediately after, and
+# after recovery. A report giving only the third number hides how much of the
+# result came from the recovery fine-tune.
+report:
+  quality_before: true
+  quality_after_prune: true
+  quality_after_recover: true
+  measured_latency: true
+  measured_size: true

@@ -1,0 +1,30 @@
+# Preference-pair collection. Part II, Chapter 28.
+name: default
+
+collection:
+  pairs_per_prompt: 1
+  annotators_per_pair: 3
+  # Chapter 28 argues agreement is a metric you compute, not a property you
+  # assume. Below this, the batch is re-run rather than shipped: a reward
+  # model trained on coin-flip labels learns the annotators' noise.
+  min_agreement_kappa: 0.4
+  adjudicate_disagreements: true
+
+length_bias:
+  # The most common confound in preference data: annotators prefer longer
+  # answers, the reward model learns "longer is better", and the policy
+  # discovers it can win by padding.
+  measure: true
+  max_length_ratio: 1.5
+  warn_correlation_above: 0.3
+
+filters:
+  drop_identical_pairs: true
+  drop_empty: true
+  max_prompt_tokens: 2048
+  max_response_tokens: 2048
+
+provenance:
+  record_annotator_id: true
+  record_timestamp: true
+  record_guidelines_version: true

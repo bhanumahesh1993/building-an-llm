@@ -94,10 +94,19 @@ def compute_inv_freq(
         low, high = _yarn_correction_range(
             beta_fast, beta_slow, head_dim, theta, original_ctx
         )
-        # ramp == 1 on bands to leave alone, 0 on bands to interpolate fully.
+        # `_yarn_linear_ramp` is 0 at and below `low` (the fast, local
+        # channels -- short wavelength, many rotations per context) and 1
+        # at and above `high` (the slow, global channels -- long wavelength,
+        # few rotations). Fast channels must be left alone and slow ones
+        # interpolated fully, so `ramp` -- not `1 - ramp` -- is the weight on
+        # `interpolated`. Getting this backwards (as an earlier version of
+        # this function did) silently interpolates exactly the channels YaRN
+        # exists to protect: it degrades local relative-position resolution
+        # while leaving the long-wavelength channels unextended, which is
+        # the opposite of what the scaling is for.
         ramp = _yarn_linear_ramp(low, high, half).to(inv_freq.device)
         interpolated = inv_freq / factor
-        inv_freq = interpolated * (1 - ramp) + inv_freq * ramp
+        inv_freq = interpolated * ramp + inv_freq * (1 - ramp)
         attn_scale = 0.1 * math.log(factor) + 1.0
 
     return inv_freq, attn_scale
@@ -182,7 +191,10 @@ def apply_rope(x: Tensor, cos: Tensor, sin: Tensor) -> Tensor:
     b, h, t, d = x.shape
     if cos.shape[0] != t:
         raise ValueError(f"rope table has {cos.shape[0]} positions, need {t}")
-    x_pairs = x.float().reshape(b, h, t, d // 2, 2)
+    # As in RMSNorm: only lift dtypes below float32. `.float()` would
+    # downcast a float64 caller (gradcheck) to float32 and break it.
+    compute_dtype = x.dtype if x.dtype in (torch.float32, torch.float64) else torch.float32
+    x_pairs = x.to(compute_dtype).reshape(b, h, t, d // 2, 2)
     x0 = x_pairs[..., 0]
     x1 = x_pairs[..., 1]
     cos_b = cos.view(1, 1, t, d // 2)

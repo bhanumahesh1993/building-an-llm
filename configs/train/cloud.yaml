@@ -1,0 +1,72 @@
+# Cloud track: one to eight datacentre GPUs.
+# Chapters 14-15 for the loop, 19-20 for the mesh.
+#
+#   torchrun --nproc-per-node 8 scripts/train_fsdp.py \
+#       --config configs/train/cloud.yaml
+#
+# bf16 rather than fp16 because it has the exponent range of fp32 and needs no
+# loss scaling. The cost is seven fewer mantissa bits, which pretraining does
+# not notice and which the fp32 master weights inside AdamW cover anyway.
+
+model:
+  preset: medium
+
+train:
+  out_dir: out/medium
+  max_steps: 50000
+  batch_size: 16
+  grad_accum_steps: 4      # 8 ranks x 16 x 4 x 2048 = 1M tokens per step
+  seq_len: 2048
+  grad_clip: 1.0
+  precision: bf16
+  log_every: 20
+  eval_every: 1000
+  ckpt_every: 1000
+  keep_last: 3
+  seed: 1337
+  deterministic: false
+  compile: true
+  eval_batches: 40
+  monitor_every: 200
+  divergence_factor: 4.0
+  max_rollbacks: 5
+  run_name: medium-cloud
+  backends: [jsonl]
+  # Dense BF16 peak of one H100 SXM, used as the MFU denominator. Set it to
+  # your own device's peak or leave it at 0, which reports MFU as 0 rather
+  # than inventing a denominator.
+  peak_flops: 989.0e12
+
+  optimizer:
+    kind: adamw
+    lr: 3.0e-4
+    betas: [0.9, 0.95]
+    eps: 1.0e-8
+    weight_decay: 0.1
+
+  schedule:
+    kind: cosine
+    lr: 3.0e-4
+    min_lr_ratio: 0.1
+    warmup_steps: 2000
+    total_steps: 50000
+
+# Read by scripts/train_fsdp.py. dp x tp x pp must equal the world size; the
+# script refuses to start otherwise rather than hanging in the first
+# collective, which is what disagreement actually looks like.
+distributed:
+  dp: 8
+  tp: 1
+  pp: 1
+  zero: 2                  # optimizer state and gradients sharded, parameters not
+  checkpoint: selective    # recompute attention, keep the MLP activations
+
+data:
+  shards: data/shards/fineweb-edu
+  loader:
+    batch_size: 16
+    seq_len: 2048
+    shuffle: true
+    seed: 1337
+    drop_last: true
+    infinite: true

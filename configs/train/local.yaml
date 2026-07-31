@@ -1,0 +1,60 @@
+# Local track: one consumer GPU, Apple Silicon, or a CPU.
+# Chapters 14-15. Driven by `scripts/train.py`, which reads the three blocks
+# below and nothing else.
+#
+#   python scripts/train.py --config configs/train/local.yaml --demo
+#   make train-small
+#
+# Every value here is chosen so the run completes rather than so it produces
+# the best model. fp32 is the default because MPS has no bf16 autocast and a
+# CPU has no benefit from it; on a CUDA consumer card, override with
+# `--precision bf16` and expect roughly twice the throughput.
+
+model:
+  preset: small
+
+train:
+  out_dir: out/small
+  max_steps: 5000
+  batch_size: 8
+  grad_accum_steps: 8      # 64 sequences of 1024 = 64k tokens per optimizer step
+  seq_len: 1024
+  grad_clip: 1.0
+  precision: fp32
+  log_every: 10
+  eval_every: 500
+  ckpt_every: 500
+  keep_last: 3
+  seed: 1337
+  deterministic: false
+  compile: false
+  eval_batches: 20
+  monitor_every: 100       # Chapter 17's activation and attention-logit probes
+  divergence_factor: 4.0
+  max_rollbacks: 5
+  run_name: small-local
+  backends: [jsonl, console]
+
+  optimizer:
+    kind: adamw
+    lr: 3.0e-4
+    betas: [0.9, 0.95]     # 0.95, not 0.999: the loss surface moves fast
+    eps: 1.0e-8
+    weight_decay: 0.1
+
+  schedule:
+    kind: cosine
+    lr: 3.0e-4
+    min_lr_ratio: 0.1
+    warmup_steps: 100
+    total_steps: 5000      # scripts/train.py forces this to equal max_steps
+
+data:
+  shards: data/shards/tinystories
+  loader:
+    batch_size: 8
+    seq_len: 1024
+    shuffle: true
+    seed: 1337
+    drop_last: true
+    infinite: true

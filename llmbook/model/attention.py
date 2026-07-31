@@ -94,7 +94,11 @@ def scaled_dot_product_attention_reference(
         scores = scores + causal_mask(
             q.shape[-2], k.shape[-2], q.device, scores.dtype
         )
-    weights = torch.softmax(scores.float(), dim=-1).type_as(scores)
+    # Softmax in at least float32 for stability under autocast, same
+    # reasoning as RMSNorm. `.float()` alone would downcast a float64
+    # caller (gradcheck) to float32 and break it.
+    softmax_dtype = scores.dtype if scores.dtype in (torch.float32, torch.float64) else torch.float32
+    weights = torch.softmax(scores.to(softmax_dtype), dim=-1).type_as(scores)
     if dropout_p > 0.0:
         weights = F.dropout(weights, p=dropout_p)
     return weights @ v

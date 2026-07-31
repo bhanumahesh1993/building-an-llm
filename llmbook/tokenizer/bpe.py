@@ -168,6 +168,23 @@ class BPETokenizer:
             return self._inv_special[idx]
         return self.vocab[idx].decode("utf-8", errors="replace")
 
+    def id_to_bytes(self, idx: int) -> bytes:
+        """Raw bytes for one token, undecoded.
+
+        This is what a streaming detokenizer needs and ``id_to_token`` is not:
+        a byte-level token is frequently half of a multi-byte character, so
+        decoding it alone with ``errors="replace"`` turns it into a permanent
+        replacement character in the middle of a word. The streaming path must
+        concatenate bytes and decode once it has whole characters, which is
+        what ``llmbook/serve/api.py``'s ``IncrementalDetokenizer`` does with
+        this (Ch37).
+        """
+        if idx in self._inv_special:
+            return self._inv_special[idx].encode("utf-8")
+        if idx not in self.vocab:
+            raise KeyError(f"token id {idx} is not in the vocabulary")
+        return self.vocab[idx]
+
     def get_vocab_strings(self) -> list[str]:
         """Human-readable vocabulary, index-aligned. For constrained decoding."""
         out = [""] * self.vocab_size
@@ -447,6 +464,9 @@ class ByteTokenizer:
     def decode(self, ids: Iterable[int], errors: str = "replace") -> str:
         return bytes(ids).decode("utf-8", errors=errors)
 
+    def id_to_bytes(self, token_id: int) -> bytes:
+        return bytes([token_id])
+
     def get_vocab_strings(self) -> list[str]:
         return [bytes([i]).decode("utf-8", errors="replace") for i in range(256)]
 
@@ -480,6 +500,9 @@ class CharTokenizer:
 
     def decode(self, ids: Iterable[int]) -> str:
         return "".join(self.itos[i] for i in ids)
+
+    def id_to_bytes(self, token_id: int) -> bytes:
+        return self.itos[token_id].encode("utf-8")
 
     def get_vocab_strings(self) -> list[str]:
         return list(self.chars)

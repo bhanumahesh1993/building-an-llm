@@ -5,16 +5,18 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "llmbook"
 version = "1.0.0"
-description = "Companion code for Building an LLM (The Production AI Series, vols 4-6)"
+description = "Companion code for Building an LLM (The Production AI Series, Volume 4, in three parts)"
 readme = "README.md"
 requires-python = ">=3.11"
-license = { text = "MIT" }
+# SPDX expression, not the deprecated table form. PEP 639 removed
+# `license = { text = ... }` and setuptools warns on it from 77 onward.
+license = "MIT"
+license-files = ["LICENSE", "NOTICE"]
 authors = [{ name = "Bhanu Mahesh" }]
 keywords = ["llm", "transformer", "pretraining", "rlhf", "inference", "serving"]
 classifiers = [
   "Development Status :: 4 - Beta",
   "Intended Audience :: Developers",
-  "License :: OSI Approved :: MIT License",
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
   "Topic :: Scientific/Engineering :: Artificial Intelligence",
@@ -69,9 +71,14 @@ dev = [
 Homepage = "https://github.com/bhanumahesh1993/building-an-llm"
 Issues = "https://github.com/bhanumahesh1993/building-an-llm/issues"
 
-[project.scripts]
-llmbook-train = "scripts.train:main"
-llmbook-serve = "scripts.serve:main"
+# No [project.scripts]. The two entry points that used to be declared here
+# pointed at `scripts.train:main` and `scripts.serve:main`, and both failed on
+# a fresh install: `scripts/` is not a package and is not shipped in the wheel.
+# They are removed rather than repaired because the book's interface is the
+# Makefile and `python scripts/<name>.py`, and a console script nothing in the
+# text mentions is a second surface with no tests behind it. Installing
+# `scripts` as a top-level package would also squat a name any other project
+# might want.
 
 [tool.setuptools.packages.find]
 include = ["llmbook*"]
@@ -110,6 +117,12 @@ ignore = [
 "part1_bigram/*" = ["E402"]
 "part3_nanogpt/*" = ["E402"]
 "scripts/*" = ["E402"]
+# The Triton kernel parameter/variable names (Q, K, V, O, L, l) are
+# transcribed verbatim from Ch21's printed listing -- they match the
+# chapter's math (the row max m, the softmax denominator l, the output O,
+# the log-sum-exp L), and renaming them for the linter would make the code
+# diverge from the text it is quoting.
+"llmbook/model/flash_triton.py" = ["E741"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["llmbook"]

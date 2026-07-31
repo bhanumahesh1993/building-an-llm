@@ -52,27 +52,40 @@ When the packaged version confuses you, diff it against `part3_nanogpt/gpt.py`. 
 
 ## What is implemented
 
-This repository is being built alongside the book. Part I's code is complete and tested; Parts II and III are landing progressively. The table is honest about where each package stands, because a repository that pretends to be finished wastes more of your time than one that admits what it is.
+Complete. Every path the three books print resolves, every named test exists
+and passes, and every `make` target the books name runs.
 
-| Package | Chapters | Status |
+| Package | Chapters | What it holds |
 |--------------------------------|--------------------|------------------------------------|
-| `llmbook/tokenizer/` | 7 | **Complete** — byte-level BPE, train/encode/decode, serialization |
-| `llmbook/data/` | 5–6 | **Complete** — extract, filters, MinHash/LSH dedup, shards, streaming loader |
-| `llmbook/model/` | 9–12, 35, 44 | **Complete** — config, attention (MHA/GQA/MLA), RoPE, RMSNorm, SwiGLU, MoE, blocks, GPT, KV cache |
-| `llmbook/train/` | 14–15 | **Complete** — trainer with AMP, accumulation, clipping, atomic checkpoint/resume, schedules, AdamW + Muon |
-| `llmbook/utils/` | 4 | **Complete** — config, logging, environment reporting |
-| `llmbook/serve/` | 34, 36–37 | **Partial** — `sampler.py` complete; engine and API pending |
-| `llmbook/distributed/` | 19–20 | Pending |
-| `llmbook/eval/` | 23–26 | Pending |
-| `llmbook/posttrain/` | 27–33, 39, 42 | Pending |
-| `llmbook/rl/` | 32 | Pending |
-| `llmbook/optimize/` | 38, 40–41 | Pending |
-| `llmbook/rag/` | 43 | Pending |
-| `llmbook/release/` | 50–51 | Pending |
+| `llmbook/tokenizer/` | 7 | Byte-level BPE: train, encode, decode, serialize |
+| `llmbook/data/` | 5-6, 48 | Extract, filter, MinHash/LSH dedup, shards, streaming loader, provenance manifests, synthesis |
+| `llmbook/model/` | 9-12, 21, 35, 44-45, 49 | Config, MHA/GQA/MLA, RoPE with scaling, RMSNorm, SwiGLU, MoE, KV cache, tiled attention, linear and hybrid attention |
+| `llmbook/train/` | 13-15, 22 | Trainer, objective, schedules, AdamW and Muon, atomic checkpointing with sharding and checksums |
+| `llmbook/distributed/` | 19-20 | DDP with the accumulation guard, FSDP2, tensor and pipeline parallel, the memory budget per ZeRO stage |
+| `llmbook/eval/` | 23-26, 45 | Perplexity, the two scoring modes as disjoint paths, harness, pass@k, bootstrap, the ten-field eval config, contamination, safety, judge, long context |
+| `llmbook/posttrain/` | 27-33, 39, 42 | SFT with assistant-only masking, preference data, reward models, DPO and its five variants, GRPO, verifiable rewards, distillation, LoRA/QLoRA, constitutional |
+| `llmbook/rl/` | 32 | Rollout workers, partial rollouts, weight sync, train/infer mismatch, reward server, sandbox, async loop, observability |
+| `llmbook/serve/` | 34, 36-37 | Sampler, paged engine with continuous batching, OpenAI-compatible API, canary rollout |
+| `llmbook/optimize/` | 38, 40-41 | Quantization (GPTQ/AWQ/SmoothQuant, INT8/INT4/NF4/MXFP4), pruning, recovery, speculative decoding |
+| `llmbook/rag/` | 43 | Chunking, indexes, retrieval, reranking, assembly, separate retrieval and answer scoring |
+| `llmbook/agent/` | 47 | Tool registry, ReAct loop, capabilities, injection guard |
+| `llmbook/multimodal/` | 46 | Patchify, projector, collator, staged unfreezing |
+| `llmbook/release/` | 50-51 | safetensors export with sharding, GGUF, quant matrix, model card, licence check, hub publish, release gate |
+| `llmbook/utils/` | 4 | Config, logging, environment, seeding, run records, benchmarking |
 
-Roughly 9,700 lines of implementation so far. Pending packages have their directory and chapter mapping in place so the layout matches the book; the modules land as they are written.
+Roughly 42,000 lines of implementation across 15 packages, plus 26 scripts,
+25 configs, 8 notebooks, and a test suite of **1,033 cases** that runs on CPU
+with no GPU and no network in about 30 seconds.
 
----
+**What is deliberately not implemented**, so you are not surprised:
+
+- Expert and context parallelism are costed in Chapter 19 but not coded.
+- The `lm-eval` and LightEval adapters raise with instructions rather than
+  wrapping those harnesses; `llmbook/eval/baselines.py` explains why.
+- The Triton kernel path falls back to an exact reference implementation
+  when Triton or CUDA is missing, and says so at runtime.
+- `SubprocessSandbox` is not container-grade isolation, and its module
+  docstring states exactly what it does and does not defend against.
 
 ## Chapter to code
 

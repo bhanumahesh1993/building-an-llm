@@ -1,0 +1,40 @@
+# tiny: the model the tests use and the one every CPU example runs.
+# Chapter 12 (Building a GPT-Style Model).
+#
+# Small enough that a forward and backward pass is milliseconds on a laptop,
+# large enough to have every structural feature of the real thing: multiple
+# layers, multiple heads, RoPE, RMSNorm, SwiGLU, tied embeddings. Nothing in
+# the code path differs between this and `medium` except the numbers.
+#
+# Every key here is a field on llmbook.model.config.GPTConfig. Unknown keys
+# raise at load time rather than being silently ignored, which is deliberate:
+# a typo in a config is otherwise indistinguishable from a default.
+
+vocab_size: 256
+block_size: 64
+
+n_layer: 2
+n_head: 2
+n_embd: 32
+
+attn_impl: mha
+use_flash: true
+dropout: 0.0
+bias: false
+norm_eps: 1.0e-5
+
+rope_theta: 10000.0
+rope_scaling: none
+
+mlp_impl: swiglu
+mlp_ratio: 2.0
+
+tie_embeddings: true
+init_std: 0.02
+scale_init_by_depth: true
+z_loss_coef: 0.0
+
+meta:
+  track: local
+  purpose: tests, notebooks, and the CPU serving path
+  params_approx: 18k

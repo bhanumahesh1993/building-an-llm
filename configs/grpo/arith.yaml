@@ -1,0 +1,54 @@
+# GRPO on synthetic arithmetic. Chapter 31. The version that reaches.
+#
+#   make grpo-arith
+#   python scripts/run_grpo.py --config configs/grpo/arith.yaml --pass-at-g
+#
+# The point of this config is that the book's own `small` model can actually
+# solve some of these problems some of the time, which is the precondition GRPO
+# needs and the one that quietly fails on real benchmarks. If pass@G is zero
+# every group is dead, every advantage is masked, and the run trains on nothing
+# while producing a perfectly plausible log.
+#
+# Run --pass-at-g first. It takes a minute and it is the difference between a
+# training run and an expensive no-op.
+
+policy: out/sft-small/checkpoints/latest.pt
+out: out/grpo-arith
+reward: arithmetic          # llmbook.posttrain.rewards.arithmetic
+
+dataset:
+  kind: synthetic_arithmetic
+  n_train: 4000
+  n_holdout: 500            # the reward function never sees this split
+  max_operands: 3
+  max_value: 99
+  seed: 1337
+
+group_size: 8               # G completions per prompt
+prompts_per_step: 16
+max_new_tokens: 128
+temperature: 1.0            # exploration; greedy rollouts give zero variance
+
+max_steps: 500
+lr: 1.0e-6
+kl_coef: 0.02
+clip_range: 0.2
+length_normalize: false     # see the chapter's length-bias discussion
+grad_clip: 1.0
+precision: fp32             # the arith config is meant to run on a laptop
+seed: 1337
+
+# Groups where every sample scores the same carry no gradient signal. Masking
+# them is correct; not reporting the fraction that were masked is how a run
+# looks healthy while learning from a tenth of its batch.
+dead_group_mask: true
+
+report:
+  reward_curve: true
+  holdout_accuracy: true
+  dead_group_fraction: true
+  entropy: true
+
+eval_every: 50
+ckpt_every: 100
+log_every: 5

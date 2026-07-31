@@ -1,0 +1,44 @@
+# medium: 303M parameters at 2048 context. The cloud track's target.
+# Chapter 12, sized by Chapter 16's scaling-law fit, trained by Chapter 19.
+#
+# This is the smallest configuration where the distributed chapters stop being
+# an exercise. At 303M with AdamW, weights plus optimizer state is about 4.9 GB
+# in fp32 master copies, which fits on one 80 GB device with room for
+# activations but not on a 24 GB consumer card -- so ZeRO stage 1 buys
+# something real here and nothing at `small`.
+#
+# Depth over width, at a fixed parameter count, is the choice this config
+# makes: 24 layers at 1024 rather than 12 at 1536. Deeper is slightly better
+# per parameter and slightly worse per second, because layers serialize and
+# width parallelizes.
+
+vocab_size: 32000
+block_size: 2048
+
+n_layer: 24
+n_head: 16
+n_kv_head: 4
+n_embd: 1024
+
+attn_impl: gqa
+use_flash: true
+dropout: 0.0
+bias: false
+norm_eps: 1.0e-5
+
+rope_theta: 10000.0
+rope_scaling: none
+
+mlp_impl: swiglu
+mlp_ratio: 4.0
+
+tie_embeddings: true
+init_std: 0.02
+scale_init_by_depth: true
+z_loss_coef: 1.0e-4
+
+meta:
+  track: cloud
+  purpose: the distributed training and long-context chapters
+  params_approx: 303M
+  chinchilla_tokens: 7e9

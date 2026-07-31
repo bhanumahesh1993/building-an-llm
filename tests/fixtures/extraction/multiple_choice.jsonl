@@ -1,0 +1,14 @@
+{"id": "mc-001", "text": " C", "expect": "C", "note": "the easy case: a bare letter with a leading space"}
+{"id": "mc-002", "text": " B. Because the pressure gradient drives flow toward the low.", "expect": "B", "note": "letter then prose; the first isolated letter is right here"}
+{"id": "mc-003", "text": " The answer is D.", "expect": "D", "note": "explicit cue"}
+{"id": "mc-004", "text": " Based on the passage, the answer is A.", "expect": "A", "note": "THE OPENING SCENE. A naive first-A-to-D scan finds the B in 'Based' and scores a correct answer wrong."}
+{"id": "mc-005", "text": "Answer: B", "expect": "B", "note": "cue with a colon"}
+{"id": "mc-006", "text": "Option is (C)", "expect": "C", "note": "parenthesised letter after a cue"}
+{"id": "mc-007", "text": "answer is c", "expect": "C", "note": "lowercase cue and lowercase letter; the cue regex is case-insensitive and the result is upper-cased"}
+{"id": "mc-008", "text": "Let me think. A is wrong because it assumes uniform density. B is wrong too. The answer is D.", "expect": "D", "note": "reasoning that names other letters first; the LAST cue wins"}
+{"id": "mc-009", "text": "Considering all above, D", "expect": "D", "note": "no cue, last isolated letter"}
+{"id": "mc-010", "text": "According to Darwin, adaptation follows.", "expect": null, "note": "no isolated letter anywhere; unparseable, which is a third outcome and not a wrong answer"}
+{"id": "mc-011", "text": "A Boeing aircraft was Delivered", "expect": "A", "note": "'A' as an article is isolated and does match; a real fixture suite records the disagreements you accept as well as the ones you fix"}
+{"id": "mc-012", "text": "", "expect": null, "note": "empty generation, usually a stop sequence that fired immediately"}
+{"id": "mc-013", "text": "The correct option is: B) the second one", "expect": "B", "note": "cue, colon, letter, close paren"}
+{"id": "mc-014", "text": "I think A. Actually, no: the answer is C.", "expect": "C", "note": "a model that changes its mind states its conclusion last"}

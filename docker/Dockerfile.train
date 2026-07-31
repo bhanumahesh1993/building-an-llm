@@ -1,0 +1,67 @@
+# Training image: pinned CUDA, PyTorch, and NCCL versions.
+#
+# Part II, Chapter 22: "docker/Dockerfile.train builds the training image
+# with pinned CUDA, PyTorch, and NCCL versions."
+#
+# The tag below is pinned to a specific point release, not to `latest` or a
+# bare major version -- "it worked last month" is not reproducible when the
+# base image changed underneath you, which is exactly the class of failure
+# that makes a multi-day run unrepeatable for reasons nobody can
+# reconstruct. A tag can still move if the registry force-pushes it (rare,
+# but it happens); freeze it harder before a long run with
+#   docker pull nvidia/cuda:12.4.1-cudnn-devel-ubuntu22.04
+#   docker inspect --format '{{index .RepoDigests 0}}' nvidia/cuda:12.4.1-cudnn-devel-ubuntu22.04
+# and build FROM that immutable @sha256:... reference instead.
+FROM nvidia/cuda:12.4.1-cudnn-devel-ubuntu22.04
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    # Deterministic cuBLAS reduction order; see llmbook/utils/seed.py for
+    # what this does and does not buy you.
+    CUBLAS_WORKSPACE_CONFIG=:4096:8
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        python3.11 python3.11-dev python3-pip git build-essential ninja-build \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /workspace
+
+# Dependencies first, source second: editing a source file must not
+# reinstall PyTorch.
+#
+# torch==2.5.1+cu124 is the pin; its own wheel metadata pins
+# nvidia-nccl-cu12==2.21.5, which is what actually ships NCCL into this
+# image -- there is no separate system NCCL to version-skew against it.
+# Naming it explicitly here, rather than leaving it to transitive
+# resolution, is what makes "which NCCL is this run using" answerable by
+# reading the Dockerfile instead of inspecting installed wheels.
+COPY pyproject.toml README.md ./
+RUN python3.11 -m pip install --upgrade pip && \
+    python3.11 -m pip install \
+        --index-url https://download.pytorch.org/whl/cu124 \
+        torch==2.5.1 nvidia-nccl-cu12==2.21.5
+
+COPY llmbook ./llmbook
+COPY scripts ./scripts
+COPY configs ./configs
+COPY part1_bigram ./part1_bigram
+COPY part3_nanogpt ./part3_nanogpt
+RUN python3.11 -m pip install -e ".[gpu]"
+
+# flash-attn compiles against the installed torch, so it must come after.
+# MAX_JOBS caps parallel nvcc: the default oversubscribes and the build is
+# OOM-killed on most CI runners. Pinned to the release verified against
+# torch 2.5.x / CUDA 12.4; the `||` fallback exists because that compile is
+# the single flakiest step in this file (it needs a GPU-capable builder on
+# some platforms) and this image must still be usable for the SDPA path
+# in llmbook/model/attention.py when it fails.
+ARG MAX_JOBS=4
+RUN MAX_JOBS=${MAX_JOBS} python3.11 -m pip install flash-attn==2.6.3 --no-build-isolation || \
+    echo "flash-attn build failed; the SDPA path in llmbook/model/attention.py still works"
+
+RUN useradd -m -u 1000 trainer && chown -R trainer:trainer /workspace
+USER trainer
+
+ENTRYPOINT ["python3.11"]
+CMD ["scripts/check_env.py"]

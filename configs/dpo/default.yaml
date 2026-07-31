@@ -1,0 +1,55 @@
+# Direct preference optimization. Chapter 30.
+#
+#   make dpo-small
+#   python scripts/run_dpo.py --config configs/dpo/default.yaml --variant ipo
+#
+# One file per variant is the intended pattern, so an ablation is a config
+# sweep rather than a code change. `--variant` on the command line overrides
+# the value here.
+
+base: out/sft-small/checkpoints/latest.pt
+ref: null                 # null means "the same checkpoint as base", the usual choice
+out: out/dpo-small
+data: data/prefs/labelled.jsonl
+
+variant: dpo              # dpo | ipo | cpo | orpo | simpo | kto
+
+# The KL strength. Small beta lets the policy move far from the reference and
+# is where reward hacking lives; large beta pins it and learns nothing. 0.1 is
+# the value most published runs land on, and it is a starting point rather
+# than a result.
+beta: 0.1
+
+# Off by default. Length normalization removes DPO's bias toward longer
+# responses, and also removes a signal when longer genuinely is better. SimPO
+# turns it on as part of its definition.
+length_normalize: false
+
+max_steps: 1000
+batch_size: 2             # pairs, so four sequences forward per micro-batch
+grad_accum_steps: 8
+seq_len: 2048
+lr: 5.0e-7                # two orders below SFT; DPO moves fast and badly
+weight_decay: 0.0
+warmup_steps: 20
+grad_clip: 1.0
+precision: bf16
+seed: 1337
+
+# Cache the reference model's log-probabilities in one pass, then train
+# without the frozen copy resident. On a single GPU this is the difference
+# between the run fitting and not fitting.
+precompute_reference: true
+
+# Reported every eval interval. The margin distribution is what tells you
+# whether the model is separating the pairs or just shifting both down, and
+# the length delta is what tells you it has found the shortcut.
+report:
+  implicit_margins: true
+  kl_from_reference: true
+  length_delta: true
+  forgetting_suite: true
+
+eval_every: 100
+ckpt_every: 250
+log_every: 10
