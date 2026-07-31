@@ -1,0 +1,41 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+*.egg
+build/
+dist/
+.eggs/
+.venv/
+venv/
+env/
+
+# Tooling caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.ipynb_checkpoints/
+.coverage
+htmlcov/
+
+# Data, checkpoints, runs — everything here is reproducible from scripts/
+data/*
+!data/.gitkeep
+!data/README.md
+out/
+runs/
+checkpoints/
+wandb/
+*.bin
+*.idx
+*.pt
+*.pth
+*.safetensors
+*.gguf
+tokenizer.json
+
+# Editors / OS
+.DS_Store
+.idea/
+.vscode/
+*.swp

@@ -1,0 +1,145 @@
+# FineWeb-EDU (sample-10BT): the book's real pretraining corpus.
+# Chapters 5-6, with the contamination scan feeding Chapter 25.
+
+name: fineweb-edu
+hf_dataset: HuggingFaceFW/fineweb-edu
+hf_config: sample-10BT
+
+paths:
+  raw: data/raw/fineweb-edu
+  jsonl: data/interim/fineweb-edu.jsonl
+  shards: data/shards/fineweb-edu
+  manifest: data/shards/fineweb-edu/manifest.json
+  tokenizer: data/tokenizers/fineweb-32k.json
+  quality_classifier: data/classifiers/fineweb-quality.json
+
+tokenizer:
+  kind: bpe
+  vocab_size: 32000
+  # 32k is the current default for English-heavy corpora. Going to 50k buys
+  # roughly 3% fewer tokens per document and costs 18M extra embedding
+  # parameters at n_embd=1024 - a bad trade below about 1B parameters (Ch7).
+  special_tokens: ["<|endoftext|>", "<|pad|>"]
+  sample_bytes: 2000000000
+
+shard:
+  dtype: uint16          # 32000 < 65536, so two bytes per token is safe
+  shard_size: 100000000  # 100M tokens per shard, 200 MB on disk
+  prefix: train
+  eos_token: "<|endoftext|>"
+
+# The full Gopher chain, cheapest filter first. Expected survival is roughly
+# 55-65% of input documents; if you see 90% the filters are not running, and
+# if you see 20% a threshold is wrong for this corpus.
+filters:
+  length:
+    enabled: true
+    min_words: 50
+    max_words: 100000
+  mean_word_length:
+    enabled: true
+    min_len: 3.0
+    max_len: 10.0
+  symbol_ratio:
+    enabled: true
+    max_hash_ratio: 0.1
+    max_ellipsis_ratio: 0.1
+  language:
+    enabled: true
+    allowed: ["en"]
+    min_confidence: 0.65
+  stopwords:
+    enabled: true
+    min_stopwords: 2
+  ends_with_punct:
+    enabled: true
+    min_ratio: 0.6
+  repetition:
+    enabled: true
+    max_dup_line_frac: 0.30
+    max_dup_para_frac: 0.30
+    top_ngram: [2, 0.20]
+  perplexity:
+    enabled: false
+    # Off on purpose. Filtering on perplexity under a Wikipedia reference
+    # model selects for encyclopaedic prose and quietly deletes dialogue,
+    # dialect, and instructions. See the filter's docstring.
+    max_perplexity: 1000.0
+  classifier:
+    enabled: true
+    threshold: 0.55
+    n_features: 65536
+    # Positives: pages the FineWeb-EDU scorer rates 3+. Negatives: uniform
+    # random CommonCrawl. Train on at least 20k of each.
+
+dedup:
+  exact: true
+  minhash: true
+  threshold: 0.8
+  num_perm: 128
+  shingle_size: 5
+  seed: 1
+  # bands/rows are derived from the threshold by _optimal_param; at 0.8 with
+  # 128 permutations that lands on 9 bands of 13 rows.
+  bands: null
+
+loader:
+  seq_len: 1024
+  batch_size: 8
+  shuffle: true
+  seed: 1337
+  drop_last: true
+  infinite: true
+
+# Every eval set the book reports on, checked for 13-gram overlap against the
+# training corpus before a single number is published (Ch25).
+contamination:
+  enabled: true
+  n: 13
+  max_contaminated_frac: 0.02
+  eval_sets:
+    - name: hellaswag
+      path: data/eval/hellaswag_val.jsonl
+      field: ctx
+    - name: arc_easy
+      path: data/eval/arc_easy_test.jsonl
+      field: question
+    - name: gsm8k
+      path: data/eval/gsm8k_test.jsonl
+      field: question
+    - name: mmlu
+      path: data/eval/mmlu_test.jsonl
+      field: question
+    - name: humaneval
+      path: data/eval/humaneval.jsonl
+      field: prompt
+
+# Sampling weights at training time. They do not have to match the natural
+# size of each source, and usually should not: a small high-quality source is
+# worth upweighting until it starts repeating (Ch16).
+mixture:
+  weights:
+    fineweb-edu: 0.80
+    wikipedia: 0.08
+    stackexchange: 0.06
+    github-python: 0.04
+    arxiv: 0.02
+  epochs_per_source:
+    fineweb-edu: 1.0
+    wikipedia: 2.0
+    stackexchange: 1.0
+    github-python: 1.0
+    arxiv: 1.0
+
+notes: |
+  What this corpus is for: the pretraining runs in Chapters 14-17 and every
+  evaluation number in Chapters 23-26. FineWeb-EDU is CommonCrawl filtered by
+  an educational-value classifier (Penedo et al., arXiv:2406.17557), and the
+  10BT sample is about 10 billion tokens, which is roughly Chinchilla-optimal
+  for a 500M-parameter model at the community-derived ~20 tokens per
+  parameter figure.
+
+  The pipeline is not free. On one machine, extraction and filtering run at
+  roughly 2-5 MB/s per core and MinHash dedup at about half that, so the full
+  10BT sample is a multi-hour job even before tokenization. Run it once,
+  write the manifest, and never regenerate it by accident.

@@ -1,0 +1,136 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "llmbook"
+version = "1.0.0"
+description = "Companion code for Building an LLM (The Production AI Series, vols 4-6)"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "Bhanu Mahesh" }]
+keywords = ["llm", "transformer", "pretraining", "rlhf", "inference", "serving"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+
+# Pinned lower bounds. The CPU test suite needs nothing beyond these four.
+dependencies = [
+  "torch>=2.4,<3",
+  "numpy>=1.26,<3",
+  "pyyaml>=6.0,<7",
+  "tqdm>=4.66,<5",
+]
+
+[project.optional-dependencies]
+# Serving surface: FastAPI + SSE streaming + the test client.
+serve = [
+  "fastapi>=0.115,<2",
+  "uvicorn[standard]>=0.30,<1",
+  "httpx>=0.27,<1",
+  "pydantic>=2.7,<3",
+]
+# Weight I/O and Hub publishing for llmbook.release.
+release = [
+  "safetensors>=0.4,<1",
+  "huggingface-hub>=0.24,<1",
+]
+# GPU-only extras. Never imported by the CPU test suite.
+gpu = [
+  "flash-attn>=2.6; platform_system == 'Linux'",
+  "bitsandbytes>=0.43; platform_system == 'Linux'",
+  "triton>=3.0; platform_system == 'Linux'",
+]
+# RL-at-scale rollout backends. Heavy; imported lazily.
+rl = [
+  "vllm>=0.6; platform_system == 'Linux'",
+  "ray>=2.30",
+]
+# Evaluation harness adapters (Ch25 baselines).
+eval = [
+  "lm-eval>=0.4",
+  "datasets>=2.20",
+  "transformers>=4.44",
+]
+dev = [
+  "pytest>=8.0,<9",
+  "pytest-timeout>=2.3",
+  "ruff>=0.6",
+  "mypy>=1.11",
+]
+
+[project.urls]
+Homepage = "https://github.com/bhanumahesh1993/building-an-llm"
+Issues = "https://github.com/bhanumahesh1993/building-an-llm/issues"
+
+[project.scripts]
+llmbook-train = "scripts.train:main"
+llmbook-serve = "scripts.serve:main"
+
+[tool.setuptools.packages.find]
+include = ["llmbook*"]
+
+[tool.setuptools.package-data]
+llmbook = ["py.typed"]
+
+[tool.ruff]
+line-length = 88
+target-version = "py311"
+extend-exclude = ["notebooks", ".venv", "data"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "C4", "SIM", "RUF"]
+ignore = [
+  "E501",    # long lines are caught by the formatter, not the linter
+  "B008",    # FastAPI Depends() in defaults is idiomatic
+  "SIM108",  # ternaries are not always clearer in teaching code
+  "RUF012",  # ClassVar annotations add noise in teaching code
+  # The rest are disabled because they fight how this code teaches.
+  "RUF059",  # `b, t, c = x.shape` is documentation: it states the rank and
+             # names the axes at the point of use. The unused binding costs
+             # less than the clarity it buys, and the style rule already
+             # requires shape comments -- this is the same idea, executable.
+  "RUF001",  # The tokenizer tests deliberately feed the encoder Greek,
+  "RUF002",  # Cyrillic, CJK, RTL text, combining marks and mathematical
+  "RUF003",  # symbols, because that is precisely the contract being tested.
+  "RUF007",  # zip(x, x[1:]) is what the book prints; itertools.pairwise is
+             # not obvious to a reader who has not met it.
+  "RUF015",  # shape[0] reads better than next(iter(shape)) in tensor code.
+  "B905",    # zip(strict=) is noisy in teaching code
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["E402"]
+"part1_bigram/*" = ["E402"]
+"part3_nanogpt/*" = ["E402"]
+"scripts/*" = ["E402"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["llmbook"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --timeout=300"
+filterwarnings = [
+  "ignore::DeprecationWarning",
+  "ignore::UserWarning",
+]
+markers = [
+  "gpu: requires a CUDA device",
+  "slow: takes more than a few seconds",
+  "distributed: requires more than one process",
+]
+
+[tool.mypy]
+python_version = "3.11"
+warn_unused_configs = true
+ignore_missing_imports = true
+follow_imports = "silent"
+disable_error_code = ["annotation-unchecked"]
+exclude = "(notebooks|\\.venv|data)/"

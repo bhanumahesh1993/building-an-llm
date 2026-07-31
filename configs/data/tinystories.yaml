@@ -1,0 +1,89 @@
+# TinyStories: the smallest corpus that still trains a model that talks.
+# Chapters 5-6. Used by every "run this on your laptop" example in the book.
+
+name: tinystories
+hf_dataset: roneneldan/TinyStories
+
+paths:
+  raw: data/raw/tinystories
+  jsonl: data/interim/tinystories.jsonl
+  shards: data/shards/tinystories
+  manifest: data/shards/tinystories/manifest.json
+  tokenizer: data/tokenizers/tinystories-4k.json
+
+tokenizer:
+  kind: bpe
+  vocab_size: 4096
+  # 4k is deliberately tiny. The corpus has a vocabulary of a few thousand
+  # word types, so a larger merge table would spend its budget on merges that
+  # each fire twice. Fertility lands near 1.3 tokens per word.
+  special_tokens: ["<|endoftext|>"]
+  sample_bytes: 10000000
+
+shard:
+  dtype: uint16
+  shard_size: 20000000   # 20M tokens per shard, 40 MB on disk
+  prefix: train
+  eos_token: "<|endoftext|>"
+
+# Light filtering only. TinyStories is synthetic and already clean; running
+# the full Gopher chain over it deletes real stories for being short.
+filters:
+  length:
+    enabled: true
+    min_words: 10
+    max_words: 5000
+  mean_word_length:
+    enabled: true
+    min_len: 2.5
+    max_len: 10.0
+  symbol_ratio:
+    enabled: false
+  language:
+    enabled: true
+    allowed: ["en"]
+    min_confidence: 0.3
+  stopwords:
+    enabled: false
+  ends_with_punct:
+    enabled: false
+  repetition:
+    enabled: true
+    max_dup_line_frac: 0.5
+    max_dup_para_frac: 0.5
+  classifier:
+    enabled: false
+
+# Off. The corpus is generated, not crawled, so there is nothing to dedup and
+# a MinHash pass over it costs more than it saves.
+dedup:
+  exact: false
+  minhash: false
+  threshold: 0.8
+  num_perm: 128
+  shingle_size: 5
+
+loader:
+  seq_len: 512
+  batch_size: 16
+  shuffle: true
+  seed: 1337
+  drop_last: true
+  infinite: true
+
+contamination:
+  enabled: false
+  eval_sets: []
+
+notes: |
+  What this corpus is for: proving the pipeline end to end in minutes, not
+  days. TinyStories (Eldan and Li, arXiv:2305.07759) is GPT-generated
+  children's stories using only words a four-year-old knows. A 10M-parameter
+  model trained on it produces grammatical, coherent English, which makes it
+  the right first target: everything in the training loop is real, and the
+  feedback cycle is short enough to debug.
+
+  What it is not for: any claim about scaling, data quality, or capability.
+  The vocabulary is small and the distribution is narrow by construction. A
+  model trained here knows nothing and cannot be evaluated on anything in
+  Chapters 23-26. Use the fineweb config for that.
